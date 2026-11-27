@@ -300,6 +300,58 @@ class SettingsActivity : AppCompatActivity() {
             return t
         }
 
+        box.addView(header("حساب و همگام‌سازی"))
+        val acct = TextView(this)
+        if (Session.loggedIn(this)) {
+            acct.text = "وارد شده به‌عنوان: " + Session.username(this) + " (" +
+                Session.roleFa(Session.role(this)) + ")\nسرور: " + Session.url(this)
+            box.addView(acct)
+            val syncBtn = Button(this)
+            syncBtn.text = "همگام‌سازی الان"
+            syncBtn.setOnClickListener {
+                SyncEngine.syncAsync(this)
+                Toast.makeText(this, "در حال همگام‌سازی...", Toast.LENGTH_SHORT).show()
+            }
+            box.addView(syncBtn)
+            if (Session.isServerAdmin(this)) {
+                val usersBtn = Button(this)
+                usersBtn.text = "مدیریت کاربران"
+                usersBtn.setOnClickListener { startActivity(Intent(this, UsersActivity::class.java)) }
+                box.addView(usersBtn)
+            }
+            val outBtn = Button(this)
+            outBtn.text = "خروج از حساب"
+            outBtn.setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle("خروج از حساب")
+                    .setItems(
+                        arrayOf("خروج و نگه داشتن داده‌ها روی این گوشی", "خروج و پاک کردن داده‌های این گوشی")
+                    ) { _, i ->
+                        scheduleSync(this, false)
+                        if (i == 0) {
+                            Session.logout(this, true)
+                            finish()
+                        } else {
+                            Store.clearAll(this)
+                            Session.logout(this, false)
+                            val go = Intent(this, LoginActivity::class.java)
+                            go.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            startActivity(go)
+                        }
+                    }
+                    .setNegativeButton("لغو", null)
+                    .show()
+            }
+            box.addView(outBtn)
+        } else {
+            acct.text = "حالت محلی: داده‌ها فقط روی همین گوشی هستند."
+            box.addView(acct)
+            val inBtn = Button(this)
+            inBtn.text = "ورود به سرور (کار گروهی)"
+            inBtn.setOnClickListener { startActivity(Intent(this, LoginActivity::class.java)) }
+            box.addView(inBtn)
+        }
+
         box.addView(header("ظاهر برنامه"))
         val themeSp = Spinner(this)
         themeSp.adapter = ArrayAdapter(
@@ -404,7 +456,10 @@ class SettingsActivity : AppCompatActivity() {
         box.addView(expBtn)
         val impBtn = Button(this)
         impBtn.text = "بازیابی از فایل پشتیبان"
-        impBtn.setOnClickListener { importLauncher.launch(arrayOf("*/*")) }
+        impBtn.setOnClickListener {
+            if (Session.canEdit(this)) importLauncher.launch(arrayOf("*/*"))
+            else Toast.makeText(this, "حساب «ناظر» اجازه‌ی بازیابی ندارد", Toast.LENGTH_SHORT).show()
+        }
         box.addView(impBtn)
         val bkNote = TextView(this)
         bkNote.text = "اطلاعات فقط روی همین گوشی ذخیره می‌شود. فایل پشتیبان را جای امنی (مثلا Saved Messages تلگرام یا درایو) نگه دار."
@@ -456,6 +511,7 @@ class BarcodesActivity : AppCompatActivity() {
             edit.setImageResource(android.R.drawable.ic_menu_edit)
             edit.setBackgroundColor(Color.TRANSPARENT)
             edit.setOnClickListener { showEdit(reg) }
+            edit.visibility = if (Session.canEdit(this@BarcodesActivity)) View.VISIBLE else View.GONE
             row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(edit)
             row.setOnClickListener { showEdit(reg) }
@@ -481,6 +537,7 @@ class BarcodesActivity : AppCompatActivity() {
         val addBtn = Button(this)
         addBtn.text = "➕  افزودن بارکد"
         addBtn.setOnClickListener { showEdit(null) }
+        addBtn.visibility = if (Session.canEdit(this)) View.VISIBLE else View.GONE
         root.addView(addBtn)
 
         val list = ListView(this)
@@ -550,6 +607,7 @@ class BarcodesActivity : AppCompatActivity() {
     }
 
     private fun showEdit(old: Reg?) {
+        if (!Session.canEdit(this)) return
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -578,6 +636,11 @@ class BarcodesActivity : AppCompatActivity() {
         bcRow.gravity = Gravity.CENTER_VERTICAL
         bcRow.addView(bcEt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bcRow.addView(scanBtn)
+        if (old != null && !Session.canDelete(this)) {
+            // ثبت‌کننده فقط اسم و دسته را عوض می‌کند، نه خود بارکد را
+            bcEt.isEnabled = false
+            scanBtn.isEnabled = false
+        }
         scanBtn.setOnClickListener {
             onScanned = { code -> bcEt.setText(code) }
             scanLauncher.launch(Intent(this, ScanActivity::class.java))

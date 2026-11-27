@@ -40,7 +40,9 @@ import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.util.Date
 import java.util.Locale
 
 class RowHolder(
@@ -68,6 +70,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var undoBar: LinearLayout
     private lateinit var undoText: TextView
     private lateinit var undoBtn: Button
+    private lateinit var bar: LinearLayout
+    private lateinit var syncTv: TextView
     private var items: MutableList<Item> = mutableListOf()
     private val hideUndo = Runnable { undoBar.visibility = View.GONE }
 
@@ -199,6 +203,10 @@ class MainActivity : AppCompatActivity() {
             h.edit.setOnClickListener { showItemDialog(item.barcode, item, false) }
             h.del.setOnClickListener { deleteItem(item) }
             h.row.setOnClickListener { showItemDialog(item.barcode, item, false) }
+            val ce = Session.canEdit(this@MainActivity)
+            h.use.visibility = if (ce) View.VISIBLE else View.GONE
+            h.edit.visibility = if (ce) View.VISIBLE else View.GONE
+            h.del.visibility = if (Session.canDelete(this@MainActivity)) View.VISIBLE else View.GONE
         }
 
         override fun getItemCount(): Int = rows.size
@@ -217,6 +225,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "Rz"
+        if (!Session.configured(this)) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
 
         val frame = FrameLayout(this)
         frame.layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -250,6 +263,11 @@ class MainActivity : AppCompatActivity() {
         summaryTv.setTextColor(col(R.color.summary_text))
         summaryTv.setPadding(dp(4), dp(4), dp(4), dp(4))
 
+        syncTv = TextView(this)
+        syncTv.textSize = 12f
+        syncTv.setTextColor(col(R.color.text_secondary))
+        syncTv.setPadding(dp(4), 0, dp(4), dp(4))
+
         emptyTv = TextView(this)
         emptyTv.gravity = Gravity.CENTER
         emptyTv.textSize = 16f
@@ -272,7 +290,7 @@ class MainActivity : AppCompatActivity() {
             ): Boolean = false
 
             override fun getSwipeDirs(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int =
-                if (vh is RowHolder) super.getSwipeDirs(rv, vh) else 0
+                if (vh is RowHolder && Session.canDelete(this@MainActivity)) super.getSwipeDirs(rv, vh) else 0
 
             override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
                 val r = adapter.rows.getOrNull(vh.bindingAdapterPosition)
@@ -310,6 +328,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(filterSp)
         content.addView(checks)
         content.addView(summaryTv)
+        content.addView(syncTv)
         content.addView(listFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         frame.addView(
             content,
@@ -345,7 +364,7 @@ class MainActivity : AppCompatActivity() {
         val addPill = pill("➕  افزودن دستی", "#2E7D32")
         addPill.setOnClickListener { showItemDialog("", null, false) }
 
-        val bar = LinearLayout(this)
+        bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER
         val lp1 = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52))
@@ -383,6 +402,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         scheduleReminder(this, true)
+        scheduleSync(this, Session.loggedIn(this))
         handleIntent(intent)
     }
 
@@ -404,9 +424,14 @@ class MainActivity : AppCompatActivity() {
         menu.add(0, 1, 0, "تقویم")
             .setIcon(android.R.drawable.ic_menu_my_calendar)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, 2, 1, "تنظیمات")
+        menu.add(0, 2, 2, "تنظیمات")
             .setIcon(android.R.drawable.ic_menu_preferences)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        if (Session.loggedIn(this)) {
+            menu.add(0, 3, 1, "همگام‌سازی")
+                .setIcon(android.R.drawable.ic_popup_sync)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        }
         return true
     }
 
@@ -414,13 +439,71 @@ class MainActivity : AppCompatActivity() {
         when (item.itemId) {
             1 -> startActivity(Intent(this, CalendarActivity::class.java))
             2 -> startActivity(Intent(this, SettingsActivity::class.java))
+            3 -> {
+                Toast.makeText(this, "در حال همگام‌سازی...", Toast.LENGTH_SHORT).show()
+                SyncEngine.syncAsync(this)
+            }
         }
         return true
     }
 
     override fun onResume() {
         super.onResume()
+        invalidateOptionsMenu()
+        SyncEngine.onFinished = { r ->
+            refresh()
+            if (r.auth) showAuthDialog()
+        }
         refresh()
+        if (Session.invalid(this)) showAuthDialog()
+        SyncEngine.syncAsync(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        SyncEngine.onFinished = null
+    }
+
+    private var authDialogShown = false
+
+    // حساب غیرفعال شده یا کد باطل شده
+    private fun showAuthDialog() {
+        if (authDialogShown) return
+        authDialogShown = true
+        AlertDialog.Builder(this)
+            .setTitle("نیاز به ورود دوباره")
+            .setMessage("کد دسترسی این گوشی معتبر نیست یا حساب غیرفعال شده. می‌توانی دوباره وارد شوی، یا بدون سرور و با داده‌های همین گوشی ادامه بدهی.")
+            .setCancelable(false)
+            .setPositiveButton("ورود دوباره") { _, _ ->
+                authDialogShown = false
+                scheduleSync(this, false)
+                Session.logout(this, false)
+                startActivity(Intent(this, LoginActivity::class.java))
+                finish()
+            }
+            .setNegativeButton("ادامه بدون سرور") { _, _ ->
+                authDialogShown = false
+                scheduleSync(this, false)
+                Session.logout(this, true)
+                invalidateOptionsMenu()
+                refresh()
+            }
+            .show()
+    }
+
+    private fun updateSyncStatus() {
+        if (!Session.loggedIn(this)) {
+            syncTv.text = "حالت محلی: داده‌ها فقط روی همین گوشی هستند"
+            return
+        }
+        val pending = Store.loadAll(this).count { it.dirty }
+        val last = Session.lastOk(this)
+        val t = if (last > 0) toFa(SimpleDateFormat("HH:mm", Locale.US).format(Date(last))) else "—"
+        val who = Session.username(this) + " (" + Session.roleFa(Session.role(this)) + ")"
+        var line = "👤 " + who + "  ·  آخرین همگام‌سازی: " + t
+        if (pending > 0) line += "  ·  " + toFa("$pending") + " تغییر ارسال‌نشده"
+        if (SyncEngine.lastFailed) line += "  ·  ⚠ اتصال برقرار نشد"
+        syncTv.text = line
     }
 
     private fun refresh() {
@@ -466,6 +549,8 @@ class MainActivity : AppCompatActivity() {
             else -> "کالایی پیدا نشد"
         }
         emptyTv.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        bar.visibility = if (Session.canEdit(this)) View.VISIBLE else View.GONE
+        updateSyncStatus()
     }
 
     // ---------- مصرف، حذف و بازگردانی ----------
@@ -483,24 +568,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun consume(item: Item) {
-        val idx = items.indexOfFirst { it === item }
-        if (idx < 0) return
+        if (!Session.canEdit(this)) return
         val snap = items.toList()
-        if (item.qty > 1) {
-            items[idx] = item.copy(qty = item.qty - 1)
-            Store.save(this, items)
+        if (Store.consume(this, item.id)) {
             refresh()
-            showUndo("«" + item.name + "» مصرف شد؛ " + toFa("${item.qty - 1}") + " عدد مانده", snap)
-        } else {
-            items.removeAt(idx)
-            Store.save(this, items)
-            refresh()
-            showUndo("«" + item.name + "» تمام شد و حذف شد", snap)
+            val msg = if (item.qty > 1) "«" + item.name + "» مصرف شد؛ " + toFa("${item.qty - 1}") + " عدد مانده"
+            else "«" + item.name + "» تمام شد و حذف شد"
+            showUndo(msg, snap)
         }
     }
 
     private fun deleteItem(item: Item) {
-        val idx = items.indexOfFirst { it === item }
+        if (!Session.canDelete(this)) return
+        val idx = items.indexOfFirst { it.id == item.id }
         if (idx < 0) return
         val snap = items.toList()
         items.removeAt(idx)
@@ -600,6 +680,10 @@ class MainActivity : AppCompatActivity() {
     // existing == null یعنی کالای جدید، وگرنه ویرایش.
     // fromScan: فرم بعد از اسکن بارکد باز شده (برای «اسکن پشت‌سرهم»)
     private fun showItemDialog(barcode: String, existing: Item?, fromScan: Boolean) {
+        if (!Session.canEdit(this)) {
+            Toast.makeText(this, "حساب «ناظر» فقط اجازه‌ی دیدن دارد", Toast.LENGTH_SHORT).show()
+            return
+        }
         val pre = if (existing != null) null else lookup(barcode)
 
         val box = LinearLayout(this).apply {
@@ -774,10 +858,13 @@ class MainActivity : AppCompatActivity() {
                 val bc = normDigits(barcodeEt.text.toString()).trim()
                 val cat = CATS[catSp.selectedItemPosition]
                 val iso = d.toString()
-                val item = Item(bc, n, iso, if (q < 1) 1 else q, cat)
+                val item = Item(
+                    bc, n, iso, if (q < 1) 1 else q, cat,
+                    id = existing?.id ?: java.util.UUID.randomUUID().toString()
+                )
                 var merged = false
                 if (existing != null) {
-                    val idx = items.indexOfFirst { it === existing }
+                    val idx = items.indexOfFirst { it.id == existing.id }
                     if (idx >= 0) items[idx] = item else items.add(item)
                 } else {
                     // اگر همین کالا با همین تاریخ قبلا ثبت شده، فقط تعدادش زیاد می‌شود

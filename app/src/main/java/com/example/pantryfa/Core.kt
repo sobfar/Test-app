@@ -19,95 +19,55 @@ import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 
-val CATS = listOf(
-    "یخچال", "فریزر", "لبنیات", "پروتئینی", "نوشیدنی", "حبوبات",
-    "کنسرویجات", "شوینده‌ها", "اسنک‌ها", "دارو", "بهداشتی و آرایشی", "سایر"
-)
-
 val MONTHS = listOf(
     "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
     "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"
 )
 
-// date = تاریخ میلادی به صورت ISO (مثلا 2026-11-14)
-data class Item(
-    val barcode: String,
-    val name: String,
-    val date: String,
-    val qty: Int = 1,
-    val cat: String = "سایر"
-)
 
-// بارکد ثبت‌شده با اسم و دسته‌ی پیش‌فرض
-data class Reg(val barcode: String, val name: String, val cat: String)
-
+// دسترسی اندروید به پایگاه محلی (منطق اصلی در Model.kt است)
 object Store {
-    private fun prefs(c: Context) = c.getSharedPreferences("pantry", Context.MODE_PRIVATE)
+    private fun db(c: Context) = LocalDb(PrefsKV(c))
 
-    fun load(c: Context): MutableList<Item> {
-        val s = prefs(c).getString("items", "[]") ?: "[]"
-        val a = JSONArray(s)
-        val out = mutableListOf<Item>()
-        for (i in 0 until a.length()) {
-            val o = a.getJSONObject(i)
-            val cat0 = o.optString("c", "سایر")
-            val cat = if (cat0 in CATS) cat0 else "سایر"
-            out.add(Item(o.getString("b"), o.getString("n"), o.getString("d"), o.optInt("q", 1), cat))
-        }
-        return out
+    private fun changed(c: Context) {
+        updateWidgets(c)
+        SyncEngine.requestSoon(c)
     }
+
+    fun load(c: Context): MutableList<Item> = db(c).load()
+    fun loadAll(c: Context): MutableList<Item> = db(c).loadAll()
 
     fun save(c: Context, items: List<Item>) {
-        val a = JSONArray()
-        for (it in items) {
-            a.put(
-                JSONObject().put("b", it.barcode).put("n", it.name).put("d", it.date)
-                    .put("q", it.qty).put("c", it.cat)
-            )
-        }
-        prefs(c).edit().putString("items", a.toString()).apply()
-        updateWidgets(c)
+        db(c).saveVisible(items)
+        changed(c)
     }
 
-    fun loadReg(c: Context): MutableList<Reg> {
-        val s = prefs(c).getString("reg", "[]") ?: "[]"
-        val a = JSONArray(s)
-        val out = mutableListOf<Reg>()
-        for (i in 0 until a.length()) {
-            val o = a.getJSONObject(i)
-            val cat0 = o.optString("c", "سایر")
-            out.add(Reg(o.getString("b"), o.getString("n"), if (cat0 in CATS) cat0 else "سایر"))
-        }
-        return out
+    fun consume(c: Context, id: String): Boolean {
+        val ok = db(c).consume(id)
+        if (ok) changed(c)
+        return ok
     }
+
+    fun loadReg(c: Context): MutableList<Reg> = db(c).loadReg()
 
     fun saveReg(c: Context, regs: List<Reg>) {
-        val a = JSONArray()
-        for (r in regs) {
-            a.put(JSONObject().put("b", r.barcode).put("n", r.name).put("c", r.cat))
-        }
-        prefs(c).edit().putString("reg", a.toString()).apply()
+        db(c).saveRegs(regs)
+        changed(c)
     }
 
     fun upsertReg(c: Context, barcode: String, name: String, cat: String) {
         if (barcode.isEmpty()) return
-        val l = loadReg(c)
-        val i = l.indexOfFirst { it.barcode == barcode }
-        if (i >= 0) l[i] = Reg(barcode, name, cat) else l.add(Reg(barcode, name, cat))
-        saveReg(c, l)
+        db(c).upsertReg(barcode, name, cat)
+        changed(c)
     }
 
-    // بارکدهای کالاهای موجود را که هنوز ثبت نشده‌اند به فهرست بارکدها اضافه می‌کند
-    fun syncReg(c: Context, items: List<Item>) {
-        val regs = loadReg(c)
-        var changed = false
-        for (item in items) {
-            if (item.barcode.isNotEmpty() && regs.none { r -> r.barcode == item.barcode }) {
-                regs.add(Reg(item.barcode, item.name, item.cat))
-                changed = true
-            }
-        }
-        if (changed) saveReg(c, regs)
+    fun syncReg(c: Context, items: List<Item>) = db(c).syncRegLocal(items)
+
+    fun markAllDirty(c: Context) = db(c).markAllDirty()
+
+    fun clearAll(c: Context) {
+        db(c).clearAll()
+        updateWidgets(c)
     }
 }
 
@@ -225,6 +185,11 @@ fun scheduleReminder(c: Context, keep: Boolean) {
 class ExpiryWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val c = applicationContext
+        try {
+            SyncEngine.syncBlocking(c)
+        } catch (e: Exception) {
+            // اگر اینترنت نبود، با داده‌ی فعلی اعلان ساخته می‌شود
+        }
         updateWidgets(c)
         if (Prefs.enabled(c)) {
             val list = expiringItems(c)
@@ -242,11 +207,11 @@ class ExpiryWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
 fun exportBackup(c: Context): String {
     val o = JSONObject()
     o.put("app", "Rz")
-    o.put("version", 1)
+    o.put("version", 2)
     val a = JSONArray()
     for (x in Store.load(c)) {
         a.put(
-            JSONObject().put("b", x.barcode).put("n", x.name).put("d", x.date)
+            JSONObject().put("id", x.id).put("b", x.barcode).put("n", x.name).put("d", x.date)
                 .put("q", x.qty).put("c", x.cat)
         )
     }
@@ -259,7 +224,7 @@ fun exportBackup(c: Context): String {
     return o.toString(2)
 }
 
-// کالاهای تکراری (بارکد + اسم + تاریخ یکسان) اضافه نمی‌شوند.
+// کالاهای تکراری (همان شناسه، یا بارکد + اسم + تاریخ یکسان) اضافه نمی‌شوند.
 // خروجی: تعداد کالای جدید، یا -1 اگر فایل معتبر نبود
 fun importBackup(c: Context, text: String): Int {
     return try {
@@ -270,12 +235,17 @@ fun importBackup(c: Context, text: String): Int {
         for (i in 0 until a.length()) {
             val x = a.getJSONObject(i)
             val cat0 = x.optString("c", "سایر")
+            val id = x.optString("id", "")
             val item = Item(
                 x.getString("b"), x.getString("n"), x.getString("d"),
-                x.optInt("q", 1), if (cat0 in CATS) cat0 else "سایر"
+                x.optInt("q", 1), if (cat0 in CATS) cat0 else "سایر",
+                id = if (id.isNotEmpty()) id else java.util.UUID.randomUUID().toString()
             )
             LocalDate.parse(item.date)
-            if (items.none { it.barcode == item.barcode && it.name == item.name && it.date == item.date }) {
+            val dup = items.any {
+                it.id == item.id || (it.barcode == item.barcode && it.name == item.name && it.date == item.date)
+            }
+            if (!dup) {
                 items.add(item)
                 added++
             }
