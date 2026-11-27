@@ -136,16 +136,14 @@ object SyncEngine {
             again = true
             return null
         }
-        var res: SyncResult? = null
-        try {
+        val r: SyncResult = try {
             val db = LocalDb(PrefsKV(app))
-            res = Syncer(db, Session.config(app)) { mainRun(it) }.sync()
+            Syncer(db, Session.config(app)) { mainRun(it) }.sync()
         } catch (e: Exception) {
-            res = SyncResult(false, message = e.message ?: "error")
+            SyncResult(false, message = e.message ?: "error")
         } finally {
             running.set(false)
         }
-        val r = res
         main.post { finish(app, r) }
         if (again) {
             again = false
