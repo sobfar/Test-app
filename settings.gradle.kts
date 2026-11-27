@@ -11,5 +11,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "PantryFa"
+rootProject.name = "Rz"
 include(":app")
