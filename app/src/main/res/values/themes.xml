@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Rz" parent="Theme.Material3.DayNight">
+        <item name="colorPrimary">@color/rz_primary</item>
+        <item name="colorOnPrimary">@color/rz_on_primary</item>
+        <item name="colorPrimaryContainer">@color/rz_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/rz_on_primary_container</item>
+        <item name="colorSecondary">@color/rz_secondary</item>
+        <item name="colorOnSecondary">@color/rz_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/rz_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/rz_on_secondary_container</item>
+        <item name="colorTertiary">@color/rz_tertiary</item>
+        <item name="colorOnTertiary">@color/rz_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/rz_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/rz_on_tertiary_container</item>
+        <item name="colorError">@color/rz_error</item>
+        <item name="colorOnError">@color/rz_on_error</item>
+        <item name="colorErrorContainer">@color/rz_error_container</item>
+        <item name="colorOnErrorContainer">@color/rz_on_error_container</item>
+        <item name="colorSurface">@color/rz_surface</item>
+        <item name="colorOnSurface">@color/rz_on_surface</item>
+        <item name="colorSurfaceVariant">@color/rz_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/rz_on_surface_variant</item>
+        <item name="colorOutline">@color/rz_outline</item>
+        <item name="colorOutlineVariant">@color/rz_outline_variant</item>
+        <item name="colorSurfaceInverse">@color/rz_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/rz_inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/rz_inverse_primary</item>
+        <item name="colorSurfaceContainerLowest">@color/rz_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/rz_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/rz_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/rz_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/rz_surface_container_highest</item>
+        <item name="colorOnBackground">@color/rz_on_background</item>
+        <item name="android:colorBackground">@color/rz_surface</item>
+        <item name="colorOnBackground">@color/rz_on_background</item>
+        <item name="android:windowBackground">@color/rz_surface</item>
+        <item name="colorControlNormal">@color/rz_on_surface_variant</item>
+        <item name="colorControlActivated">@color/rz_primary</item>
+
+        <item name="android:statusBarColor">@color/rz_surface</item>
+        <item name="android:navigationBarColor">@color/rz_surface_container</item>
+        <item name="android:windowLightStatusBar">@bool/rz_light_bars</item>
+
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="textAppearanceHeadlineLarge">@style/Text.HeadlineLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/Text.HeadlineMedium</item>
+        <item name="textAppearanceHeadlineSmall">@style/Text.HeadlineSmall</item>
+        <item name="textAppearanceTitleLarge">@style/Text.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/Text.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/Text.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/Text.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/Text.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/Text.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/Text.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/Text.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/Text.LabelSmall</item>
+    </style>
+
+    <style name="Text.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="Text.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="Text.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="Text.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="Text.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="Text.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+    </style>
+    <style name="Text.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+    </style>
+    <style name="Text.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+    </style>
+    <style name="Text.BodySmall" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+    </style>
+    <style name="Text.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="Text.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+    </style>
+    <style name="Text.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+    </style>
+</resources>
