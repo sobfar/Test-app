@@ -95,7 +95,7 @@ private fun switchRow(
 
 private fun actionRow(
     ctx: android.content.Context, title: String, sub: String?, iconRes: Int,
-    danger: Boolean = false, onClick: () -> Unit
+    danger: Boolean = false, guard: Boolean = false, onClick: () -> Unit
 ): View {
     val p = ctx.pal()
     val r = rowBase(ctx)
@@ -115,7 +115,10 @@ private fun actionRow(
     val ta = ctx.obtainStyledAttributes(attrs)
     r.foreground = ta.getDrawable(0)
     ta.recycle()
-    r.setOnClickListener { onClick() }
+    r.setOnClickListener {
+        // کارهای حساس اول تایید هویت می‌خواهند (رمز یا اثر انگشت)
+        if (guard && ctx is AppCompatActivity) AppLock.require(ctx, title) { onClick() } else onClick()
+    }
     return r
 }
 
@@ -261,11 +264,11 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, "در حال همگام‌سازی...", Toast.LENGTH_SHORT).show()
             })
             if (Session.isServerAdmin(this)) {
-                acct.add(actionRow(this, "مدیریت کاربران", "ساخت و محدود کردن دسترسی‌ها", R.drawable.ic_group) {
+                acct.add(actionRow(this, "مدیریت کاربران", "ساخت و محدود کردن دسترسی‌ها", R.drawable.ic_group, guard = true) {
                     startActivity(Intent(this, UsersActivity::class.java))
                 })
             }
-            acct.add(actionRow(this, "خروج از حساب", null, R.drawable.ic_logout, danger = true) {
+            acct.add(actionRow(this, "خروج از حساب", null, R.drawable.ic_logout, danger = true, guard = true) {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("خروج از حساب")
                     .setItems(
@@ -287,7 +290,7 @@ class SettingsActivity : AppCompatActivity() {
                     .show()
             })
         } else {
-            acct.add(actionRow(this, "حالت محلی", "داده‌ها فقط روی همین گوشی هستند. برای کار گروهی وارد سرور شو.", R.drawable.ic_person) {
+            acct.add(actionRow(this, "حالت محلی", "داده‌ها فقط روی همین گوشی هستند. برای کار گروهی وارد سرور شو.", R.drawable.ic_person, guard = true) {
                 startActivity(Intent(this, LoginActivity::class.java))
             })
         }
@@ -379,15 +382,38 @@ class SettingsActivity : AppCompatActivity() {
             }
         })
 
+        // ----- امنیت -----
+        val sec = Section(this, box, "امنیت")
+        sec.add(actionRow(
+            this, "رمز تنظیمات حساب",
+            if (AppLock.hasPin(this)) "تغییر رمز" else "هنوز تعیین نشده؛ اولین بار که کار حساسی بزنی پرسیده می‌شود",
+            R.drawable.ic_lock
+        ) {
+            if (AppLock.hasPin(this)) AppLock.changePin(this) { recreate() }
+            else AppLock.require(this, "تعیین رمز") { recreate() }
+        })
+        if (AppLock.biometricAvailable(this)) {
+            sec.add(actionRow(
+                this, "ورود با اثر انگشت یا قفل زیستی",
+                if (AppLock.bioEnabled(this)) "روشن؛ برای خاموش کردن بزن" else "خاموش؛ برای روشن کردن بزن",
+                R.drawable.ic_check, guard = true
+            ) {
+                AppLock.setBio(this, !AppLock.bioEnabled(this))
+                recreate()
+            })
+        } else {
+            sec.add(actionRow(this, "اثر انگشت", "این گوشی اثر انگشت یا قفل زیستی فعال ندارد؛ فقط رمز برنامه کار می‌کند", R.drawable.ic_check) { })
+        }
+
         // ----- داده‌ها -----
         val data = Section(this, box, "داده‌ها")
         data.add(actionRow(this, "بارکدها و اسم‌ها", "مشاهده و ویرایش بارکدهای ثبت‌شده", R.drawable.ic_barcode) {
             startActivity(Intent(this, BarcodesActivity::class.java))
         })
-        data.add(actionRow(this, "ذخیره‌ی پشتیبان", "خروجی فایل. اطلاعات فقط روی همین گوشی است؛ فایل را جای امنی نگه دار.", R.drawable.ic_backup) {
+        data.add(actionRow(this, "ذخیره‌ی پشتیبان", "خروجی فایل. اطلاعات فقط روی همین گوشی است؛ فایل را جای امنی نگه دار.", R.drawable.ic_backup, guard = true) {
             exportLauncher.launch("rz-backup-" + LocalDate.now() + ".json")
         })
-        data.add(actionRow(this, "بازیابی از فایل پشتیبان", null, R.drawable.ic_copy) {
+        data.add(actionRow(this, "بازیابی از فایل پشتیبان", null, R.drawable.ic_copy, guard = true) {
             if (Session.canEdit(this)) importLauncher.launch(arrayOf("*/*"))
             else Toast.makeText(this, "حساب «ناظر» اجازه‌ی بازیابی ندارد", Toast.LENGTH_SHORT).show()
         })
@@ -432,15 +458,31 @@ class CalendarActivity : AppCompatActivity() {
         box.layoutDirection = View.LAYOUT_DIRECTION_RTL
         box.setPadding(dp(16), dp(8), dp(16), dp(32))
 
-        // ماه قبل / عنوان / ماه بعد
+        // سال قبل / ماه قبل / عنوان (با لمس: انتخاب سال و ماه) / ماه بعد / سال بعد
         val nav = LinearLayout(this)
         nav.orientation = LinearLayout.HORIZONTAL
         nav.gravity = Gravity.CENTER_VERTICAL
-        val prev = iconButton(R.drawable.ic_chevron_right, p.secondaryContainer, p.onSecondaryContainer, 44, "ماه قبل")
-        val next = iconButton(R.drawable.ic_chevron_left, p.secondaryContainer, p.onSecondaryContainer, 44, "ماه بعد")
-        monthTitle = label(R.style.Text_TitleLarge, "", p.onSurface)
+        fun navBtn(icon: Int, desc: String, tonal: Boolean): android.widget.ImageButton =
+            iconButton(icon, if (tonal) p.secondaryContainer else p.surfaceContainerHigh, p.onSecondaryContainer, 40, desc)
+        val yPrev = navBtn(R.drawable.ic_double_right, "سال قبل", false)
+        val mPrev = navBtn(R.drawable.ic_chevron_right, "ماه قبل", true)
+        val mNext = navBtn(R.drawable.ic_chevron_left, "ماه بعد", true)
+        val yNext = navBtn(R.drawable.ic_double_left, "سال بعد", false)
+        monthTitle = label(R.style.Text_TitleMedium, "", p.onSurface)
         monthTitle.gravity = Gravity.CENTER
-        prev.setOnClickListener {
+        monthTitle.isClickable = true
+        monthTitle.setPadding(dp(4), dp(8), dp(4), dp(8))
+        yPrev.setOnClickListener {
+            jy -= 1
+            selDay = 0
+            render()
+        }
+        yNext.setOnClickListener {
+            jy += 1
+            selDay = 0
+            render()
+        }
+        mPrev.setOnClickListener {
             jm -= 1
             if (jm < 1) {
                 jm = 12
@@ -449,7 +491,7 @@ class CalendarActivity : AppCompatActivity() {
             selDay = 0
             render()
         }
-        next.setOnClickListener {
+        mNext.setOnClickListener {
             jm += 1
             if (jm > 12) {
                 jm = 1
@@ -458,9 +500,12 @@ class CalendarActivity : AppCompatActivity() {
             selDay = 0
             render()
         }
-        nav.addView(prev)
+        monthTitle.setOnClickListener { pickMonthYear() }
+        nav.addView(yPrev, lp(dp(40), dp(40), r = 4))
+        nav.addView(mPrev, lp(dp(40), dp(40)))
         nav.addView(monthTitle, lp(0, WRAP, 1f))
-        nav.addView(next)
+        nav.addView(mNext, lp(dp(40), dp(40)))
+        nav.addView(yNext, lp(dp(40), dp(40), l = 4))
         box.addView(nav)
 
         val gridCard = card(p.surfaceContainerLow, 20)
@@ -488,6 +533,47 @@ class CalendarActivity : AppCompatActivity() {
     override fun onSupportNavigateUp(): Boolean {
         finish()
         return true
+    }
+
+    // انتخاب مستقیم سال و ماه
+    private fun pickMonthYear() {
+        val p = pal()
+        val yearP = android.widget.NumberPicker(this)
+        yearP.minValue = jy - 80
+        yearP.maxValue = jy + 80
+        yearP.value = jy
+        yearP.wrapSelectorWheel = false
+        val monthP = android.widget.NumberPicker(this)
+        monthP.minValue = 1
+        monthP.maxValue = 12
+        monthP.value = jm
+        monthP.displayedValues = MONTHS.toTypedArray()
+        fun col(caption: String, np: android.widget.NumberPicker): LinearLayout {
+            val c = LinearLayout(this)
+            c.orientation = LinearLayout.VERTICAL
+            c.gravity = Gravity.CENTER_HORIZONTAL
+            c.addView(label(R.style.Text_LabelLarge, caption, p.onSurfaceVariant))
+            c.addView(np)
+            return c
+        }
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.HORIZONTAL
+        box.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        box.gravity = Gravity.CENTER
+        box.setPadding(dp(16), dp(16), dp(16), 0)
+        box.addView(col("سال", yearP), lp(0, WRAP, 1f))
+        box.addView(col("ماه", monthP), lp(0, WRAP, 1f))
+        MaterialAlertDialogBuilder(this)
+            .setTitle("رفتن به سال و ماه")
+            .setView(box)
+            .setPositiveButton("برو") { _, _ ->
+                jy = yearP.value
+                jm = monthP.value
+                selDay = 0
+                render()
+            }
+            .setNegativeButton("لغو", null)
+            .show()
     }
 
     private fun render() {

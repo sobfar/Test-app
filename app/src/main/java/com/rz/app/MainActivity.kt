@@ -12,6 +12,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
+import android.widget.PopupMenu
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -29,6 +30,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -54,7 +56,8 @@ class RowHolder(
     val badgeTop: TextView,
     val badgeBottom: TextView,
     val title: TextView,
-    val sub: TextView,
+    val subRow: LinearLayout,
+    val dateTv: TextView,
     val use: ImageButton
 ) : RecyclerView.ViewHolder(card)
 
@@ -69,10 +72,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var emptyBox: LinearLayout
     private lateinit var emptyTitle: TextView
     private lateinit var emptyHint: TextView
+    private lateinit var subTv: TextView
+    private lateinit var heroText: TextView
     private lateinit var scanFab: ExtendedFloatingActionButton
     private lateinit var addFab: FloatingActionButton
     private lateinit var fabBox: LinearLayout
-    private val statCards = ArrayList<MaterialCardView>()
+    private val statCards = ArrayList<LinearLayout>()
     private val statNums = ArrayList<TextView>()
     private val catChips = ArrayList<Chip>()
     private var items: MutableList<Item> = mutableListOf()
@@ -85,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     // اگر فرم افزودن/ویرایش باز باشد و از داخلش اسکن بزنیم، نتیجه به اینجا می‌رسد
     private var onScanned: ((String) -> Unit)? = null
     private var onDate: ((LocalDate) -> Unit)? = null
+    private var onLabel: ((String) -> Unit)? = null
 
     private val scanLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -102,6 +108,14 @@ class MainActivity : AppCompatActivity() {
             val cb = onDate
             onDate = null
             if (r.resultCode == RESULT_OK && iso != null && cb != null) cb(LocalDate.parse(iso))
+        }
+
+    private val labelLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            val name = r.data?.getStringExtra("name")
+            val cb = onLabel
+            onLabel = null
+            if (r.resultCode == RESULT_OK && name != null && cb != null) cb(name)
         }
 
     // ---------- لیست ----------
@@ -148,9 +162,12 @@ class MainActivity : AppCompatActivity() {
             val texts = LinearLayout(ctx)
             texts.orientation = LinearLayout.VERTICAL
             val title = ctx.label(R.style.Text_TitleMedium, "", p.onSurface)
-            val sub = ctx.label(R.style.Text_BodySmall, "", p.onSurfaceVariant)
+            val subRow = LinearLayout(ctx)
+            subRow.orientation = LinearLayout.HORIZONTAL
+            subRow.gravity = Gravity.CENTER_VERTICAL
+            val dateTv = ctx.label(R.style.Text_BodySmall, "", p.onSurfaceVariant)
             texts.addView(title)
-            texts.addView(sub, ctx.lp(WRAP, WRAP, t = 2))
+            texts.addView(subRow, ctx.lp(WRAP, WRAP, t = 4))
 
             val use = ctx.iconButton(R.drawable.ic_remove, p.secondaryContainer, p.onSecondaryContainer, 40, "مصرف")
 
@@ -158,7 +175,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(texts, ctx.lp(0, WRAP, 1f, l = 12, r = 12))
             row.addView(use)
             card.addView(row)
-            return RowHolder(card, badge, bTop, bBottom, title, sub, use)
+            return RowHolder(card, badge, bTop, bBottom, title, subRow, dateTv, use)
         }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
@@ -192,7 +209,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             h.title.text = item.name + (if (item.qty > 1) "   ×" + toFa("${item.qty}") else "")
-            h.sub.text = item.cat + "  ·  " + Jalali.format(LocalDate.parse(item.date))
+            h.subRow.removeAllViews()
+            h.subRow.addView(ctx.catTag(item.cat))
+            h.dateTv.text = Jalali.format(LocalDate.parse(item.date))
+            h.subRow.addView(h.dateTv, ctx.lp(WRAP, WRAP, l = 8))
             val canEdit = Session.canEdit(ctx)
             h.use.visibility = if (canEdit) View.VISIBLE else View.GONE
             h.use.setOnClickListener { consume(item) }
@@ -204,22 +224,22 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- ساخت صفحه ----------
 
-    private fun statCard(index: Int, caption: String, bg: Int, fg: Int): MaterialCardView {
-        val card = card(bg, 16)
+    // قرص آماری داخل سربرگ (با لمس، فیلتر می‌شود)
+    private fun statPill(index: Int, caption: String): LinearLayout {
+        val white = Color.WHITE
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.gravity = Gravity.CENTER
-        box.setPadding(dp(8), dp(12), dp(8), dp(12))
-        val num = label(R.style.Text_HeadlineSmall, "۰", fg)
-        val lab = label(R.style.Text_LabelMedium, caption, fg)
+        box.setPadding(dp(8), dp(10), dp(8), dp(10))
+        val num = label(R.style.Text_TitleLarge, "۰", white)
+        val lab = label(R.style.Text_LabelMedium, caption, withAlpha(white, 0xE0))
         box.addView(num)
         box.addView(lab)
-        card.addView(box)
-        card.isClickable = true
-        card.isFocusable = true
-        statCards.add(card)
+        box.isClickable = true
+        box.isFocusable = true
+        statCards.add(box)
         statNums.add(num)
-        card.setOnClickListener {
+        box.setOnClickListener {
             statusFilter = when (index) {
                 0 -> 0
                 1 -> if (statusFilter == 1) 0 else 1
@@ -227,7 +247,40 @@ class MainActivity : AppCompatActivity() {
             }
             refresh()
         }
-        return card
+        return box
+    }
+
+    private fun styleStat(box: LinearLayout, on: Boolean) {
+        val g = android.graphics.drawable.GradientDrawable()
+        g.cornerRadius = dp(16).toFloat()
+        g.setColor(withAlpha(Color.WHITE, if (on) 0x4D else 0x26))
+        if (on) g.setStroke(dp(2), Color.WHITE)
+        box.background = g
+    }
+
+    private fun showMore(anchor: View) {
+        val pm = PopupMenu(this, anchor)
+        if (Session.loggedIn(this)) pm.menu.add(0, 3, 0, "همگام‌سازی الان")
+        val g = pm.menu.add(0, 4, 1, "گروه‌بندی بر اساس دسته")
+        g.isCheckable = true
+        g.isChecked = groupByCat
+        pm.menu.add(0, 2, 2, "تنظیمات")
+        pm.setOnMenuItemClickListener { m ->
+            when (m.itemId) {
+                2 -> startActivity(Intent(this, SettingsActivity::class.java))
+                3 -> {
+                    Toast.makeText(this, "در حال همگام‌سازی...", Toast.LENGTH_SHORT).show()
+                    SyncEngine.syncAsync(this)
+                }
+                4 -> {
+                    groupByCat = !groupByCat
+                    Prefs.setGroup(this, groupByCat)
+                    refresh()
+                }
+            }
+            true
+        }
+        pm.show()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -242,19 +295,61 @@ class MainActivity : AppCompatActivity() {
         val p = pal()
         groupByCat = Prefs.group(this)
 
+        // نوار وضعیت هم‌رنگ سربرگ
+        window.statusBarColor = clr(R.color.rz_hero_start)
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+
         root = FrameLayout(this)
         root.layoutDirection = View.LAYOUT_DIRECTION_RTL
 
         val content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
-        content.setPadding(dp(16), dp(8), dp(16), 0)
 
-        // جستجو
+        // ----- سربرگ رنگی -----
+        val hero = LinearLayout(this)
+        hero.orientation = LinearLayout.VERTICAL
+        hero.background = heroBackground()
+        hero.setPadding(dp(20), dp(8), dp(20), dp(20))
+
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        val titles = LinearLayout(this)
+        titles.orientation = LinearLayout.VERTICAL
+        titles.addView(label(R.style.Text_TitleLarge, "Rz", Color.WHITE))
+        subTv = label(R.style.Text_BodySmall, "", withAlpha(Color.WHITE, 0xD0))
+        titles.addView(subTv)
+        top.addView(titles, lp(0, WRAP, 1f))
+        val glass = withAlpha(Color.WHITE, 0x33)
+        val calBtn = iconButton(R.drawable.ic_calendar, glass, Color.WHITE, 44, "تقویم")
+        calBtn.setOnClickListener { startActivity(Intent(this, CalendarActivity::class.java)) }
+        val moreBtn = iconButton(R.drawable.ic_more_vert, glass, Color.WHITE, 44, "بیشتر")
+        moreBtn.setOnClickListener { showMore(moreBtn) }
+        top.addView(calBtn, lp(dp(44), dp(44), l = 8))
+        top.addView(moreBtn, lp(dp(44), dp(44), l = 8))
+        hero.addView(top, lp(MATCH, WRAP))
+
+        heroText = label(R.style.Text_HeadlineSmall, "", Color.WHITE)
+        hero.addView(heroText, lp(MATCH, WRAP, t = 12, b = 14))
+
+        val stats = LinearLayout(this)
+        stats.orientation = LinearLayout.HORIZONTAL
+        stats.addView(statPill(0, "کل کالاها"), lp(0, WRAP, 1f, r = 4))
+        stats.addView(statPill(1, "نزدیک انقضا"), lp(0, WRAP, 1f, l = 4, r = 4))
+        stats.addView(statPill(2, "منقضی"), lp(0, WRAP, 1f, l = 4))
+        hero.addView(stats, lp(MATCH, WRAP))
+        content.addView(hero, lp(MATCH, WRAP))
+
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.setPadding(dp(16), dp(12), dp(16), 0)
+
+        // ----- جستجو (با دکمه‌ی اسکن بارکد) -----
         val searchCard = card(p.surfaceContainerHigh, 28)
         val searchRow = LinearLayout(this)
         searchRow.orientation = LinearLayout.HORIZONTAL
         searchRow.gravity = Gravity.CENTER_VERTICAL
-        searchRow.setPadding(dp(16), 0, dp(16), 0)
+        searchRow.setPadding(dp(16), 0, dp(6), 0)
         val sIcon = ImageView(this)
         sIcon.setImageResource(R.drawable.ic_search)
         sIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.onSurfaceVariant)
@@ -262,30 +357,29 @@ class MainActivity : AppCompatActivity() {
         searchEt.background = null
         searchEt.hint = "جستجوی نام یا بارکد"
         searchEt.setHintTextColor(p.onSurfaceVariant)
-        searchEt.setTextColor(p.onSurface)
         searchEt.setTextAppearance(R.style.Text_BodyLarge)
         searchEt.setTextColor(p.onSurface)
         searchEt.setSingleLine()
         searchEt.inputType = InputType.TYPE_CLASS_TEXT
+        val scanSearch = iconButton(R.drawable.ic_camera, p.primaryContainer, p.onPrimaryContainer, 40, "اسکن بارکد برای جستجو")
+        scanSearch.setOnClickListener {
+            onScanned = { code ->
+                searchEt.setText(code)
+                searchEt.setSelection(searchEt.text.length)
+            }
+            scanLauncher.launch(Intent(this, ScanActivity::class.java))
+        }
         searchRow.addView(sIcon, lp(dp(24), dp(24)))
-        searchRow.addView(searchEt, lp(0, dp(52), 1f, l = 12))
+        searchRow.addView(searchEt, lp(0, dp(52), 1f, l = 12, r = 4))
+        searchRow.addView(scanSearch)
         searchCard.addView(searchRow, FrameLayout.LayoutParams(MATCH, dp(52)))
-        content.addView(searchCard, lp(MATCH, dp(52)))
+        body.addView(searchCard, lp(MATCH, dp(52)))
 
-        // خلاصه‌ی وضعیت (با لمس، فیلتر می‌شود)
-        val stats = LinearLayout(this)
-        stats.orientation = LinearLayout.HORIZONTAL
-        stats.addView(statCard(0, "کل کالاها", p.surfaceContainer, p.onSurface), lp(0, WRAP, 1f, r = 4))
-        stats.addView(statCard(1, "نزدیک انقضا", p.warnContainer, p.onWarnContainer), lp(0, WRAP, 1f, l = 4, r = 4))
-        stats.addView(statCard(2, "منقضی", p.errorContainer, p.onErrorContainer), lp(0, WRAP, 1f, l = 4))
-        content.addView(stats, lp(MATCH, WRAP, t = 12))
-
-        // دسته‌ها
+        // ----- دسته‌ها -----
         val chipRow = LinearLayout(this)
         chipRow.orientation = LinearLayout.HORIZONTAL
-        val allCats = listOf("همه") + CATS
-        for ((i, name) in allCats.withIndex()) {
-            val c = filterChip(name)
+        for (i in 0..CATS.size) {
+            val c = if (i == 0) filterChip("همه") else catChip(i - 1, CATS[i - 1])
             c.setOnClickListener {
                 catSel = i
                 updateChips()
@@ -298,9 +392,9 @@ class MainActivity : AppCompatActivity() {
         val chipScroll = HorizontalScrollView(this)
         chipScroll.isHorizontalScrollBarEnabled = false
         chipScroll.addView(chipRow)
-        content.addView(chipScroll, lp(MATCH, WRAP, t = 8))
+        body.addView(chipScroll, lp(MATCH, WRAP, t = 8))
 
-        // لیست
+        // ----- لیست -----
         adapter = RowAdapter()
         recycler = RecyclerView(this)
         recycler.layoutManager = LinearLayoutManager(this)
@@ -319,8 +413,14 @@ class MainActivity : AppCompatActivity() {
                 if (vh is RowHolder && Session.canDelete(this@MainActivity)) super.getSwipeDirs(rv, vh) else 0
 
             override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
-                val r = adapter.rows.getOrNull(vh.bindingAdapterPosition)
-                if (r is Item) deleteItem(r)
+                val pos = vh.bindingAdapterPosition
+                val r = adapter.rows.getOrNull(pos)
+                if (r is Item) {
+                    // قبل از حذف تایید می‌گیریم؛ اگر لغو شد، ردیف سر جایش برمی‌گردد
+                    requestDelete(r) { adapter.notifyItemChanged(pos) }
+                } else if (pos >= 0) {
+                    adapter.notifyItemChanged(pos)
+                }
             }
 
             override fun onChildDraw(
@@ -328,12 +428,12 @@ class MainActivity : AppCompatActivity() {
                 dX: Float, dY: Float, actionState: Int, isCurrentlyActive: Boolean
             ) {
                 val v = vh.itemView
-                val top = v.top.toFloat() + dp(4)
-                val bottom = v.bottom.toFloat() - dp(4)
+                val topY = v.top.toFloat() + dp(4)
+                val bottomY = v.bottom.toFloat() - dp(4)
                 if (dX > 0) {
-                    c.drawRoundRect(v.left.toFloat(), top, v.left + dX, bottom, dp(16).toFloat(), dp(16).toFloat(), swipeBg)
+                    c.drawRoundRect(v.left.toFloat(), topY, v.left + dX, bottomY, dp(16).toFloat(), dp(16).toFloat(), swipeBg)
                 } else if (dX < 0) {
-                    c.drawRoundRect(v.right + dX, top, v.right.toFloat(), bottom, dp(16).toFloat(), dp(16).toFloat(), swipeBg)
+                    c.drawRoundRect(v.right + dX, topY, v.right.toFloat(), bottomY, dp(16).toFloat(), dp(16).toFloat(), swipeBg)
                 }
                 super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
             }
@@ -359,7 +459,8 @@ class MainActivity : AppCompatActivity() {
         val listFrame = FrameLayout(this)
         listFrame.addView(recycler, FrameLayout.LayoutParams(MATCH, MATCH))
         listFrame.addView(emptyBox, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
-        content.addView(listFrame, lp(MATCH, 0, 1f, t = 4))
+        body.addView(listFrame, lp(MATCH, 0, 1f, t = 4))
+        content.addView(body, lp(MATCH, 0, 1f))
         root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
 
         // دکمه‌های شناور
@@ -417,49 +518,9 @@ class MainActivity : AppCompatActivity() {
         handleIntent(intent)
     }
 
-    // ---------- منو ----------
-
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, 1, 0, "تقویم")
-            .setIcon(R.drawable.ic_calendar)
-            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        if (Session.loggedIn(this)) {
-            menu.add(0, 3, 1, "همگام‌سازی")
-                .setIcon(R.drawable.ic_sync)
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        }
-        menu.add(0, 2, 2, "تنظیمات")
-            .setIcon(R.drawable.ic_settings)
-            .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        val g = menu.add(0, 4, 3, "گروه‌بندی بر اساس دسته")
-        g.isCheckable = true
-        g.isChecked = groupByCat
-        g.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        return true
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            1 -> startActivity(Intent(this, CalendarActivity::class.java))
-            2 -> startActivity(Intent(this, SettingsActivity::class.java))
-            3 -> {
-                Toast.makeText(this, "در حال همگام‌سازی...", Toast.LENGTH_SHORT).show()
-                SyncEngine.syncAsync(this)
-            }
-            4 -> {
-                groupByCat = !groupByCat
-                item.isChecked = groupByCat
-                Prefs.setGroup(this, groupByCat)
-                refresh()
-            }
-        }
-        return true
-    }
-
     override fun onResume() {
         super.onResume()
         if (!::root.isInitialized) return
-        invalidateOptionsMenu()
         SyncEngine.onFinished = { r ->
             refresh()
             if (r.auth) showAuthDialog()
@@ -496,16 +557,14 @@ class MainActivity : AppCompatActivity() {
                 authDialogShown = false
                 scheduleSync(this, false)
                 Session.logout(this, true)
-                invalidateOptionsMenu()
                 refresh()
             }
             .show()
     }
 
     private fun updateSyncStatus() {
-        val bar = supportActionBar ?: return
         if (!Session.loggedIn(this)) {
-            bar.subtitle = "حالت محلی"
+            subTv.text = "حالت محلی · داده‌ها فقط روی همین گوشی"
             return
         }
         val pending = Store.loadAll(this).count { it.dirty }
@@ -514,7 +573,7 @@ class MainActivity : AppCompatActivity() {
         var line = Session.username(this) + " · " + Session.roleFa(Session.role(this)) + " · همگام در " + t
         if (pending > 0) line += " · " + toFa("$pending") + " تغییر در انتظار"
         if (SyncEngine.lastFailed) line += " · آفلاین"
-        bar.subtitle = line
+        subTv.text = line
     }
 
     // ---------- داده ----------
@@ -563,16 +622,16 @@ class MainActivity : AppCompatActivity() {
         statNums[0].text = toFa("${items.size}")
         statNums[1].text = toFa("$soon")
         statNums[2].text = toFa("$expired")
-        val p = pal()
         for ((i, c) in statCards.withIndex()) {
             val on = (i == 0 && statusFilter == 0) || (i == 1 && (statusFilter == 1 || statusFilter == 3)) ||
                 (i == 2 && (statusFilter == 2 || statusFilter == 3))
-            if (on && !(i == 0)) {
-                c.setStrokeColor(p.primary)
-                c.strokeWidth = dp(2)
-            } else {
-                c.strokeWidth = 0
-            }
+            styleStat(c, on)
+        }
+        heroText.text = when {
+            items.isEmpty() -> "اولین کالا را اضافه کن"
+            expired > 0 -> toFa("$expired") + " کالا منقضی شده"
+            soon > 0 -> toFa("$soon") + " کالا نزدیک انقضاست"
+            else -> "همه‌چیز مرتب است ✓"
         }
 
         if (items.isEmpty()) {
@@ -608,6 +667,72 @@ class MainActivity : AppCompatActivity() {
             else "«" + item.name + "» تمام شد و حذف شد"
             showUndo(msg, snap)
         }
+    }
+
+    private fun kv(key: String, value: String): LinearLayout {
+        val p = pal()
+        val r = LinearLayout(this)
+        r.orientation = LinearLayout.HORIZONTAL
+        r.addView(label(R.style.Text_BodyMedium, key, p.onSurfaceVariant), lp(WRAP, WRAP, r = 12))
+        val v = label(R.style.Text_BodyMedium, value, p.onSurface)
+        v.gravity = Gravity.START
+        r.addView(v, lp(0, WRAP, 1f))
+        return r
+    }
+
+    // پیش از حذف، اطلاعات کالا نشان داده می‌شود تا کاربر مطمئن باشد چه چیزی پاک می‌شود
+    private fun requestDelete(item: Item, onCancel: (() -> Unit)? = null) {
+        if (!Session.canDelete(this)) {
+            onCancel?.invoke()
+            return
+        }
+        val p = pal()
+        val d = daysLeft(item)
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        box.setPadding(dp(24), dp(8), dp(24), 0)
+
+        val infoCard = card(p.surfaceContainerHigh, 16)
+        val info = LinearLayout(this)
+        info.orientation = LinearLayout.VERTICAL
+        info.setPadding(dp(16), dp(14), dp(16), dp(14))
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.addView(label(R.style.Text_TitleMedium, item.name, p.onSurface), lp(0, WRAP, 1f))
+        head.addView(catTag(item.cat))
+        info.addView(head)
+        info.addView(kv("تعداد", toFa("${item.qty}")), lp(MATCH, WRAP, t = 10))
+        info.addView(
+            kv("تاریخ انقضا", Jalali.format(LocalDate.parse(item.date)) + "  (" + statusText(d) + ")"),
+            lp(MATCH, WRAP, t = 4)
+        )
+        if (item.barcode.isNotEmpty()) {
+            val code = kv("بارکد", item.barcode)
+            code.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            info.addView(code, lp(MATCH, WRAP, t = 4))
+        }
+        infoCard.addView(info)
+        box.addView(infoCard, lp(MATCH, WRAP))
+
+        val note = if (Session.loggedIn(this)) "این کالا از همه‌ی گوشی‌های همگام هم حذف می‌شود. تا چند ثانیه می‌توانی بازگردانی کنی."
+        else "این کالا از همین گوشی حذف می‌شود. تا چند ثانیه می‌توانی بازگردانی کنی."
+        box.addView(label(R.style.Text_BodySmall, note, p.onSurfaceVariant), lp(MATCH, WRAP, t = 12))
+
+        var confirmed = false
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle("این کالا حذف شود؟")
+            .setView(box)
+            .setPositiveButton("حذف") { _, _ ->
+                confirmed = true
+                deleteItem(item)
+            }
+            .setNegativeButton("لغو", null)
+            .setOnDismissListener { if (!confirmed) onCancel?.invoke() }
+            .create()
+        dlg.show()
+        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setTextColor(p.error)
     }
 
     private fun deleteItem(item: Item) {
@@ -738,7 +863,7 @@ class MainActivity : AppCompatActivity() {
             val del = iconButton(R.drawable.ic_delete, Color.TRANSPARENT, p.error, 44, "حذف")
             del.setOnClickListener {
                 dlg.dismiss()
-                deleteItem(existing)
+                requestDelete(existing)
             }
             header.addView(del)
         }
@@ -770,6 +895,16 @@ class MainActivity : AppCompatActivity() {
         // نام
         val nameF = textField("نام کالا")
         nameF.et.setText(existing?.name ?: pre?.first ?: "")
+        nameF.til.endIconMode = TextInputLayout.END_ICON_CUSTOM
+        nameF.til.setEndIconDrawable(R.drawable.ic_camera)
+        nameF.til.endIconContentDescription = "خواندن اسم از روی لیبل کالا"
+        nameF.til.setEndIconOnClickListener {
+            onLabel = { text ->
+                nameF.et.setText(text)
+                nameF.et.setSelection(nameF.et.text?.length ?: 0)
+            }
+            labelLauncher.launch(Intent(this, LabelScanActivity::class.java))
+        }
         box.addView(nameF.til, lp(MATCH, WRAP, t = 12))
 
         // دسته
@@ -783,7 +918,7 @@ class MainActivity : AppCompatActivity() {
         var catSelDlg = if (startCat >= 0) startCat else CATS.size - 1
         val dlgChips = ArrayList<Chip>()
         for ((i, name) in CATS.withIndex()) {
-            val c = filterChip(name)
+            val c = catChip(i, name)
             c.id = View.generateViewId()
             c.setOnClickListener { catSelDlg = i }
             dlgChips.add(c)

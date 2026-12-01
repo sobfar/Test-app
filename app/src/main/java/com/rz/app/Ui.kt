@@ -264,3 +264,60 @@ class ErrorBanner(ctx: Context) {
         view.postDelayed(hide, 3000)
     }
 }
+
+// ---------- رنگ دسته‌ها و گرادیانت ----------
+
+val CAT_BG = intArrayOf(R.color.rz_cat0_bg, R.color.rz_cat1_bg, R.color.rz_cat2_bg, R.color.rz_cat3_bg, R.color.rz_cat4_bg, R.color.rz_cat5_bg, R.color.rz_cat6_bg, R.color.rz_cat7_bg, R.color.rz_cat8_bg, R.color.rz_cat9_bg, R.color.rz_cat10_bg, R.color.rz_cat11_bg)
+val CAT_FG = intArrayOf(R.color.rz_cat0_fg, R.color.rz_cat1_fg, R.color.rz_cat2_fg, R.color.rz_cat3_fg, R.color.rz_cat4_fg, R.color.rz_cat5_fg, R.color.rz_cat6_fg, R.color.rz_cat7_fg, R.color.rz_cat8_fg, R.color.rz_cat9_fg, R.color.rz_cat10_fg, R.color.rz_cat11_fg)
+val CAT_ACCENT = intArrayOf(R.color.rz_cat0_accent, R.color.rz_cat1_accent, R.color.rz_cat2_accent, R.color.rz_cat3_accent, R.color.rz_cat4_accent, R.color.rz_cat5_accent, R.color.rz_cat6_accent, R.color.rz_cat7_accent, R.color.rz_cat8_accent, R.color.rz_cat9_accent, R.color.rz_cat10_accent, R.color.rz_cat11_accent)
+
+fun catIndexOf(name: String): Int {
+    val i = CATS.indexOf(name)
+    return if (i < 0) CATS.size - 1 else i
+}
+
+// برچسب کوچک رنگی دسته
+fun Context.catTag(name: String): TextView {
+    val i = catIndexOf(name)
+    val t = TextView(this)
+    t.setTextAppearance(R.style.Text_LabelSmall)
+    t.text = name
+    t.setTextColor(clr(CAT_FG[i]))
+    t.background = roundBg(clr(CAT_BG[i]), 8)
+    t.setPadding(dp(8), dp(1), dp(8), dp(1))
+    return t
+}
+
+// چیپ دسته با رنگ مخصوص خودش
+fun Context.catChip(index: Int, label: String): Chip {
+    val p = pal()
+    val c = Chip(this)
+    val acc = clr(CAT_ACCENT[index])
+    c.text = label
+    c.isCheckable = true
+    c.isCheckedIconVisible = false
+    c.chipBackgroundColor = checkedStates(clr(CAT_BG[index]), Color.TRANSPARENT)
+    c.setTextColor(checkedStates(clr(CAT_FG[index]), p.onSurfaceVariant))
+    c.chipStrokeColor = checkedStates(acc, p.outlineVariant)
+    c.chipStrokeWidth = dp(1).toFloat()
+    val dot = GradientDrawable()
+    dot.shape = GradientDrawable.OVAL
+    dot.setColor(acc)
+    dot.setSize(dp(10), dp(10))
+    c.chipIcon = dot
+    c.isChipIconVisible = true
+    c.chipIconTint = ColorStateList.valueOf(acc)
+    c.chipIconSize = dp(10).toFloat()
+    return c
+}
+
+// پس‌زمینه‌ی گرادیانتی سربرگ صفحه‌ی اصلی (گوشه‌های پایین گرد)
+fun Context.heroBackground(): GradientDrawable {
+    val g = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(clr(R.color.rz_hero_start), clr(R.color.rz_hero_end))
+    )
+    val r = dp(28).toFloat()
+    g.cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
+    return g
+}

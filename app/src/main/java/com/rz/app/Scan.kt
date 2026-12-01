@@ -17,6 +17,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.Toast
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +42,17 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.time.LocalDate
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.widget.ProgressBar
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import com.google.android.gms.tasks.Tasks
+import com.google.android.material.card.MaterialCardView
+import com.googlecode.tesseract.android.TessBaseAPI
+import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 
 // کادر راهنما: اطراف تیره، کادر گوشه‌گرد و خط وسط
@@ -92,11 +105,43 @@ private fun Context.hintPill(text: String): TextView {
     return t
 }
 
+// دکمه‌ی گرد کنترل روی تصویر دوربین
+private fun Context.camButton(iconRes: Int, desc: String): ImageButton =
+    iconButton(iconRes, Color.parseColor("#80000000"), Color.WHITE, 56, desc)
+
+private fun styleTorch(b: ImageButton, on: Boolean) {
+    val ctx = b.context
+    val bg = if (on) Color.parseColor("#FDBA54") else Color.parseColor("#80000000")
+    val tint = if (on) Color.parseColor("#2B1700") else Color.WHITE
+    b.background = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(withAlpha(tint, 0x2E)),
+        ctx.roundBg(bg, 28), null
+    )
+    b.imageTintList = android.content.res.ColorStateList.valueOf(tint)
+}
+
+// فوکوس روی نقطه‌ی مشخصی از تصویر (با قفل خودکار بعد از ۳ ثانیه)
+private fun focusAt(camera: Camera?, previewView: PreviewView, x: Float, y: Float) {
+    val cam = camera ?: return
+    if (previewView.width <= 0) return
+    val pt = previewView.meteringPointFactory.createPoint(x, y)
+    val action = FocusMeteringAction.Builder(pt, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+        .setAutoCancelDuration(3, TimeUnit.SECONDS)
+        .build()
+    cam.cameraControl.startFocusAndMetering(action)
+}
+
 class ScanActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private lateinit var flashBtn: ImageButton
+    private lateinit var refreshBtn: ImageButton
     private val executor = Executors.newSingleThreadExecutor()
+    private var provider: ProcessCameraProvider? = null
+    private var preview: Preview? = null
+    private var analysis: ImageAnalysis? = null
+    private var camera: Camera? = null
+    private var torchOn = false
     private var done = false
 
     private val permLauncher =
@@ -114,16 +159,40 @@ class ScanActivity : AppCompatActivity() {
         frame.addView(previewView, FrameLayout.LayoutParams(MATCH, MATCH))
         frame.addView(ViewfinderView(this, 0.5f, 0.36f), FrameLayout.LayoutParams(MATCH, MATCH))
 
+        // لمس تصویر = فوکوس روی همان نقطه
+        previewView.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_UP) focusAt(camera, previewView, e.x, e.y)
+            true
+        }
+
         val hint = hintPill("بارکد را وسط کادر بگیر؛ گوشی ثابت و ۱۵ تا ۲۰ سانت دورتر")
         val hintLp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         hintLp.topMargin = dp(24)
         frame.addView(hint, hintLp)
 
-        flashBtn = iconButton(R.drawable.ic_flash, Color.parseColor("#80000000"), Color.WHITE, 60, "فلش")
+        // دکمه‌ها: فوکوس/راه‌اندازی دوباره‌ی دوربین و فلش
+        refreshBtn = camButton(R.drawable.ic_refresh, "فوکوس دوباره و روشن کردن دوباره‌ی دوربین")
+        flashBtn = camButton(R.drawable.ic_flash, "فلش")
         flashBtn.visibility = View.GONE
-        val fl = FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        fl.bottomMargin = dp(48)
-        frame.addView(flashBtn, fl)
+        val controls = LinearLayout(this)
+        controls.orientation = LinearLayout.HORIZONTAL
+        controls.gravity = Gravity.CENTER
+        controls.addView(refreshBtn, lp(dp(56), dp(56), r = 12))
+        controls.addView(flashBtn, lp(dp(56), dp(56), l = 12))
+        val cl = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        cl.bottomMargin = dp(48)
+        frame.addView(controls, cl)
+
+        refreshBtn.setOnClickListener {
+            Toast.makeText(this, "دوربین دوباره راه‌اندازی شد", Toast.LENGTH_SHORT).show()
+            bind()
+        }
+        flashBtn.setOnClickListener {
+            torchOn = !torchOn
+            camera?.cameraControl?.enableTorch(torchOn)
+            styleTorch(flashBtn, torchOn)
+        }
+        styleTorch(flashBtn, false)
         setContentView(frame)
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
@@ -135,23 +204,14 @@ class ScanActivity : AppCompatActivity() {
         }
     }
 
-    private fun setTorchStyle(on: Boolean) {
-        val bg = if (on) Color.parseColor("#FDBA54") else Color.parseColor("#80000000")
-        val tint = if (on) Color.parseColor("#2B1700") else Color.WHITE
-        flashBtn.background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(withAlpha(tint, 0x2E)),
-            roundBg(bg, 30), null
-        )
-        flashBtn.imageTintList = android.content.res.ColorStateList.valueOf(tint)
-    }
-
     @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            val provider = future.get()
-            val preview = Preview.Builder().build()
-            preview.setSurfaceProvider(previewView.surfaceProvider)
+            provider = future.get()
+            val pv = Preview.Builder().build()
+            pv.setSurfaceProvider(previewView.surfaceProvider)
+            preview = pv
 
             val options = BarcodeScannerOptions.Builder()
                 .setBarcodeFormats(
@@ -163,10 +223,10 @@ class ScanActivity : AppCompatActivity() {
                 .build()
             val scanner = BarcodeScanning.getClient(options)
 
-            val analysis = ImageAnalysis.Builder()
+            val an = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
-            analysis.setAnalyzer(executor) { proxy ->
+            an.setAnalyzer(executor) { proxy ->
                 val media = proxy.image
                 if (media == null || done) {
                     proxy.close()
@@ -184,21 +244,25 @@ class ScanActivity : AppCompatActivity() {
                         .addOnCompleteListener { proxy.close() }
                 }
             }
-            provider.unbindAll()
-            val camera = provider.bindToLifecycle(
-                this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
-            )
-            if (camera.cameraInfo.hasFlashUnit()) {
-                flashBtn.visibility = View.VISIBLE
-                var on = false
-                setTorchStyle(false)
-                flashBtn.setOnClickListener {
-                    on = !on
-                    camera.cameraControl.enableTorch(on)
-                    setTorchStyle(on)
-                }
-            }
+            analysis = an
+            bind()
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    // اتصال (یا اتصال دوباره‌ی) دوربین؛ بعدش فوکوس از اول انجام می‌شود
+    private fun bind() {
+        val prov = provider ?: return
+        val pv = preview ?: return
+        val an = analysis ?: return
+        prov.unbindAll()
+        val cam = prov.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, an)
+        camera = cam
+        val hasFlash = cam.cameraInfo.hasFlashUnit()
+        flashBtn.visibility = if (hasFlash) View.VISIBLE else View.GONE
+        if (hasFlash && torchOn) cam.cameraControl.enableTorch(true)
+        previewView.postDelayed({
+            focusAt(camera, previewView, previewView.width / 2f, previewView.height * 0.36f)
+        }, 400)
     }
 }
 
@@ -209,7 +273,7 @@ class ScanActivity : AppCompatActivity() {
 //  - یک تاریخ فقط وقتی پیشنهاد می‌شود که در چند فریم پشت‌سرهم یکسان خوانده شده باشد
 //  - نوع تاریخ (انقضا / تولید) از کلمه‌های EXP, BB, MFG و ... تشخیص داده می‌شود
 //  - اگر تاریخ چند معنی داشت (مثلا ۰۵/۰۳/۲۷)، برداشت‌های ممکن به کاربر نشان داده می‌شود
-//  - لمس تصویر = فوکوس، نوار زوم و فلش برای نوشته‌های ریز
+//  - لمس تصویر = فوکوس، دکمه‌ی فوکوس مجدد، نوار زوم و فلش برای نوشته‌های ریز
 class DateScanActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
@@ -217,7 +281,11 @@ class DateScanActivity : AppCompatActivity() {
     private lateinit var statusTv: TextView
     private lateinit var candBox: LinearLayout
     private val executor = Executors.newSingleThreadExecutor()
+    private var provider: ProcessCameraProvider? = null
+    private var preview: Preview? = null
+    private var analysis: ImageAnalysis? = null
     private var camera: Camera? = null
+    private var torchOn = false
     private val recent = ArrayDeque<List<DateCandidate>>()
     private var shownKeys = ""
     private var finished = false
@@ -240,13 +308,7 @@ class DateScanActivity : AppCompatActivity() {
         frame.addView(ViewfinderView(this, 0.28f, 0.24f), FrameLayout.LayoutParams(MATCH, MATCH))
 
         previewView.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_UP) {
-                val cam = camera
-                if (cam != null) {
-                    val pt = previewView.meteringPointFactory.createPoint(e.x, e.y)
-                    cam.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(pt).build())
-                }
-            }
+            if (e.action == MotionEvent.ACTION_UP) focusAt(camera, previewView, e.x, e.y)
             true
         }
 
@@ -281,9 +343,27 @@ class DateScanActivity : AppCompatActivity() {
         zoom.value = 0f
         zoom.addOnChangeListener { _, v, _ -> camera?.cameraControl?.setLinearZoom(v) }
         zoomRow.addView(zoom, lp(0, WRAP, 1f, l = 8, r = 8))
+
+        val refreshBtn = iconButton(R.drawable.ic_refresh, p.secondaryContainer, p.onSecondaryContainer, 44, "فوکوس دوباره و روشن کردن دوباره‌ی دوربین")
+        refreshBtn.setOnClickListener {
+            Toast.makeText(this, "دوربین دوباره راه‌اندازی شد", Toast.LENGTH_SHORT).show()
+            recent.clear()
+            bind()
+        }
         flashBtn = iconButton(R.drawable.ic_flash, p.secondaryContainer, p.onSecondaryContainer, 44, "فلش")
         flashBtn.visibility = View.GONE
-        zoomRow.addView(flashBtn)
+        flashBtn.setOnClickListener {
+            torchOn = !torchOn
+            camera?.cameraControl?.enableTorch(torchOn)
+            val bg = if (torchOn) p.primary else p.secondaryContainer
+            val fg = if (torchOn) p.onPrimary else p.onSecondaryContainer
+            flashBtn.background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(withAlpha(fg, 0x2E)), roundBg(bg, 22), null
+            )
+            flashBtn.imageTintList = android.content.res.ColorStateList.valueOf(fg)
+        }
+        zoomRow.addView(refreshBtn, lp(dp(44), dp(44), l = 4))
+        zoomRow.addView(flashBtn, lp(dp(44), dp(44), l = 4))
         inner.addView(zoomRow, lp(MATCH, WRAP, t = 8))
         panel.addView(inner)
 
@@ -305,20 +385,21 @@ class DateScanActivity : AppCompatActivity() {
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            val provider = future.get()
-            val preview = Preview.Builder().build()
-            preview.setSurfaceProvider(previewView.surfaceProvider)
+            provider = future.get()
+            val pv = Preview.Builder().build()
+            pv.setSurfaceProvider(previewView.surfaceProvider)
+            preview = pv
 
             val selector = ResolutionSelector.Builder()
                 .setResolutionStrategy(
                     ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
                 )
                 .build()
-            val analysis = ImageAnalysis.Builder()
+            val an = ImageAnalysis.Builder()
                 .setResolutionSelector(selector)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
-            analysis.setAnalyzer(executor) { proxy ->
+            an.setAnalyzer(executor) { proxy ->
                 val media = proxy.image
                 if (media == null || finished) {
                     proxy.close()
@@ -335,27 +416,24 @@ class DateScanActivity : AppCompatActivity() {
                         .addOnCompleteListener { proxy.close() }
                 }
             }
-            provider.unbindAll()
-            val cam = provider.bindToLifecycle(
-                this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
-            )
-            camera = cam
-            if (cam.cameraInfo.hasFlashUnit()) {
-                flashBtn.visibility = View.VISIBLE
-                val p = pal()
-                var on = false
-                flashBtn.setOnClickListener {
-                    on = !on
-                    cam.cameraControl.enableTorch(on)
-                    val bg = if (on) p.primary else p.secondaryContainer
-                    val fg = if (on) p.onPrimary else p.onSecondaryContainer
-                    flashBtn.background = android.graphics.drawable.RippleDrawable(
-                        android.content.res.ColorStateList.valueOf(withAlpha(fg, 0x2E)), roundBg(bg, 22), null
-                    )
-                    flashBtn.imageTintList = android.content.res.ColorStateList.valueOf(fg)
-                }
-            }
+            analysis = an
+            bind()
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun bind() {
+        val prov = provider ?: return
+        val pv = preview ?: return
+        val an = analysis ?: return
+        prov.unbindAll()
+        val cam = prov.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, an)
+        camera = cam
+        val hasFlash = cam.cameraInfo.hasFlashUnit()
+        flashBtn.visibility = if (hasFlash) View.VISIBLE else View.GONE
+        if (hasFlash && torchOn) cam.cameraControl.enableTorch(true)
+        previewView.postDelayed({
+            focusAt(camera, previewView, previewView.width / 2f, previewView.height * 0.24f)
+        }, 400)
     }
 
     private fun onFrame(lines: List<String>) {
@@ -434,5 +512,329 @@ class DateScanActivity : AppCompatActivity() {
         finished = true
         setResult(RESULT_OK, Intent().putExtra("date_iso", d.toString()))
         finish()
+    }
+}
+
+// ---------- خواندن اسم کالا از روی لیبل ----------
+//
+// یک عکس با کیفیت بالا گرفته می‌شود و متن آن با دو موتور خوانده می‌شود:
+//  - ML Kit برای حروف لاتین (اسم برند و انگلیسی)
+//  - Tesseract با مدل فارسی برای متن فارسی
+// خطوط پیدا‌شده به‌صورت چیپ نشان داده می‌شوند و بهترین حدس خودکار تو فیلد اسم می‌نشیند.
+// با لمس هر چیپ، آن خط به اسم اضافه می‌شود؛ قبل از تایید می‌توانی متن را ویرایش کنی.
+class LabelScanActivity : AppCompatActivity() {
+
+    private class OcrLine(val text: String, val height: Int)
+
+    private lateinit var previewView: PreviewView
+    private lateinit var controls: LinearLayout
+    private lateinit var flashBtn: ImageButton
+    private lateinit var panel: MaterialCardView
+    private lateinit var panelBox: LinearLayout
+    private val executor = Executors.newSingleThreadExecutor()
+    private val latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private var provider: ProcessCameraProvider? = null
+    private var preview: Preview? = null
+    private var capture: ImageCapture? = null
+    private var camera: Camera? = null
+    private var torchOn = false
+
+    private val permLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) startCamera() else finish()
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        rtl()
+        title = "خواندن اسم از روی لیبل"
+        val p = pal()
+
+        val frame = FrameLayout(this)
+        previewView = PreviewView(this)
+        frame.addView(previewView, FrameLayout.LayoutParams(MATCH, MATCH))
+        frame.addView(ViewfinderView(this, 0.62f, 0.34f), FrameLayout.LayoutParams(MATCH, MATCH))
+        previewView.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_UP) focusAt(camera, previewView, e.x, e.y)
+            true
+        }
+
+        val hint = hintPill("اسم کالا را روی لیبل داخل کادر بگیر و عکس بگیر")
+        val hl = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        hl.topMargin = dp(24)
+        frame.addView(hint, hl)
+
+        // کنترل‌ها: فوکوس مجدد، دکمه‌ی عکس، فلش
+        val refreshBtn = camButton(R.drawable.ic_refresh, "فوکوس دوباره و روشن کردن دوباره‌ی دوربین")
+        flashBtn = camButton(R.drawable.ic_flash, "فلش")
+        flashBtn.visibility = View.GONE
+        val shutter = FrameLayout(this)
+        val ring = android.graphics.drawable.GradientDrawable()
+        ring.shape = android.graphics.drawable.GradientDrawable.OVAL
+        ring.setColor(Color.TRANSPARENT)
+        ring.setStroke(dp(4), Color.WHITE)
+        shutter.background = ring
+        val core = View(this)
+        core.background = roundBg(Color.WHITE, 30)
+        shutter.addView(core, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER))
+        shutter.isClickable = true
+        shutter.contentDescription = "عکس گرفتن"
+
+        controls = LinearLayout(this)
+        controls.orientation = LinearLayout.HORIZONTAL
+        controls.gravity = Gravity.CENTER_VERTICAL
+        controls.addView(refreshBtn, lp(dp(56), dp(56), r = 20))
+        controls.addView(shutter, lp(dp(80), dp(80)))
+        controls.addView(flashBtn, lp(dp(56), dp(56), l = 20))
+        val cl = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        cl.bottomMargin = dp(40)
+        frame.addView(controls, cl)
+
+        refreshBtn.setOnClickListener {
+            Toast.makeText(this, "دوربین دوباره راه‌اندازی شد", Toast.LENGTH_SHORT).show()
+            bind()
+        }
+        flashBtn.setOnClickListener {
+            torchOn = !torchOn
+            camera?.cameraControl?.enableTorch(torchOn)
+            styleTorch(flashBtn, torchOn)
+        }
+        styleTorch(flashBtn, false)
+        shutter.setOnClickListener { takePhoto() }
+
+        // پنل نتیجه
+        panel = card(p.surface, 28)
+        panelBox = LinearLayout(this)
+        panelBox.orientation = LinearLayout.VERTICAL
+        panelBox.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        panelBox.setPadding(dp(16), dp(16), dp(16), dp(16))
+        panel.addView(panelBox)
+        panel.visibility = View.GONE
+        val pl = FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM)
+        pl.setMargins(dp(12), 0, dp(12), dp(12))
+        frame.addView(panel, pl)
+        setContentView(frame)
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            == PackageManager.PERMISSION_GRANTED
+        ) {
+            startCamera()
+        } else {
+            permLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun startCamera() {
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            provider = future.get()
+            val pv = Preview.Builder().build()
+            pv.setSurfaceProvider(previewView.surfaceProvider)
+            preview = pv
+            capture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .build()
+            bind()
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun bind() {
+        val prov = provider ?: return
+        val pv = preview ?: return
+        val cap = capture ?: return
+        prov.unbindAll()
+        val cam = prov.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, cap)
+        camera = cam
+        val hasFlash = cam.cameraInfo.hasFlashUnit()
+        flashBtn.visibility = if (hasFlash) View.VISIBLE else View.GONE
+        if (hasFlash && torchOn) cam.cameraControl.enableTorch(true)
+        previewView.postDelayed({
+            focusAt(camera, previewView, previewView.width / 2f, previewView.height * 0.34f)
+        }, 400)
+    }
+
+    // ----- عکس گرفتن و خواندن -----
+
+    private fun showBusy(msg: String) {
+        val p = pal()
+        controls.visibility = View.GONE
+        panelBox.removeAllViews()
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.addView(ProgressBar(this), lp(dp(28), dp(28), r = 12))
+        row.addView(label(R.style.Text_BodyMedium, msg, p.onSurface))
+        panelBox.addView(row)
+        panel.visibility = View.VISIBLE
+    }
+
+    private fun backToCamera() {
+        panel.visibility = View.GONE
+        controls.visibility = View.VISIBLE
+    }
+
+    private fun takePhoto() {
+        val cap = capture ?: return
+        showBusy("در حال گرفتن عکس...")
+        cap.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) {
+                val bmp: Bitmap? = try {
+                    prepare(image)
+                } catch (e: Exception) {
+                    null
+                } finally {
+                    image.close()
+                }
+                if (bmp == null) {
+                    runOnUiThread { fail("عکس گرفته نشد. دوباره امتحان کن.") }
+                } else {
+                    process(bmp)
+                }
+            }
+
+            override fun onError(exception: ImageCaptureException) {
+                runOnUiThread { fail("عکس گرفته نشد. دوباره امتحان کن.") }
+            }
+        })
+    }
+
+    private fun prepare(image: ImageProxy): Bitmap {
+        val raw = image.toBitmap()
+        var b = raw
+        val rot = image.imageInfo.rotationDegrees
+        if (rot != 0) {
+            val m = Matrix()
+            m.postRotate(rot.toFloat())
+            b = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        }
+        val scale = 1800f / maxOf(b.width, b.height)
+        if (scale < 1f) {
+            b = Bitmap.createScaledBitmap(b, (b.width * scale).toInt(), (b.height * scale).toInt(), true)
+        }
+        return b
+    }
+
+    private fun isUseful(t: String): Boolean {
+        val letters = t.count { it.isLetter() }
+        return letters >= 3 && letters * 2 >= t.length
+    }
+
+    private fun hasPersian(t: String): Boolean = t.any { it in '\u0600'..'\u06FF' }
+
+    private fun persianText(bmp: Bitmap): String {
+        val dir = File(filesDir, "tessdata")
+        dir.mkdirs()
+        val f = File(dir, "fas.traineddata")
+        if (!f.exists() || f.length() < 1000L) {
+            assets.open("tessdata/fas.traineddata").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+        }
+        val tess = TessBaseAPI()
+        try {
+            if (!tess.init(filesDir.absolutePath, "fas")) return ""
+            tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+            tess.setImage(bmp)
+            return tess.getUTF8Text() ?: ""
+        } finally {
+            tess.recycle()
+        }
+    }
+
+    private fun process(bmp: Bitmap) {
+        runOnUiThread { showBusy("در حال خواندن متن لیبل... (چند ثانیه)") }
+        val found = ArrayList<OcrLine>()
+        try {
+            val vt = Tasks.await(latin.process(InputImage.fromBitmap(bmp, 0)))
+            for (b in vt.textBlocks) {
+                for (l in b.lines) {
+                    val t = l.text.trim()
+                    if (isUseful(t)) found.add(OcrLine(t, l.boundingBox?.height() ?: 0))
+                }
+            }
+        } catch (e: Exception) {
+            // اگر لاتین نخواند، فارسی ادامه پیدا می‌کند
+        }
+        val persian = ArrayList<OcrLine>()
+        try {
+            for (ln in persianText(bmp).split("\n")) {
+                val t = ln.trim()
+                if (hasPersian(t) && t.length >= 2) persian.add(OcrLine(t, 0))
+            }
+        } catch (e: Throwable) {
+            // مدل فارسی در دسترس نبود
+        }
+        val latinSorted = found.sortedByDescending { it.height }
+        val all = ArrayList<OcrLine>()
+        for (l in latinSorted + persian) {
+            if (all.none { it.text == l.text }) all.add(l)
+        }
+        // بهترین حدس: بزرگ‌ترین متن لاتین، وگرنه اولین خط فارسی
+        val guess = latinSorted.firstOrNull()?.text
+            ?: persian.firstOrNull { it.text.length >= 3 }?.text
+            ?: ""
+        runOnUiThread { showResults(all.take(14), guess) }
+    }
+
+    private fun fail(msg: String) {
+        val p = pal()
+        controls.visibility = View.GONE
+        panelBox.removeAllViews()
+        panelBox.addView(label(R.style.Text_BodyMedium, msg, p.onSurface))
+        val again = filledButton("عکس دوباره", R.drawable.ic_camera)
+        again.setOnClickListener { backToCamera() }
+        panelBox.addView(again, lp(MATCH, dp(52), t = 12))
+        panel.visibility = View.VISIBLE
+    }
+
+    private fun showResults(lines: List<OcrLine>, guess: String) {
+        val p = pal()
+        controls.visibility = View.GONE
+        panelBox.removeAllViews()
+        if (lines.isEmpty()) {
+            fail("متنی پیدا نشد. نزدیک‌تر، واضح‌تر و با نور بیشتر عکس بگیر.")
+            return
+        }
+        panelBox.addView(label(R.style.Text_TitleMedium, "اسم کالا", p.onSurface))
+        val field = textField("اسم کالا")
+        field.et.setText(guess)
+        panelBox.addView(field.til, lp(MATCH, WRAP, t = 8))
+
+        panelBox.addView(
+            label(R.style.Text_BodySmall, "اگر اسم کامل نیست، خط‌های دیگر را با لمس اضافه کن:", p.onSurfaceVariant),
+            lp(MATCH, WRAP, t = 10, b = 4)
+        )
+        val chips = LinearLayout(this)
+        chips.orientation = LinearLayout.HORIZONTAL
+        for (l in lines) {
+            val c = actionChip(l.text)
+            c.setOnClickListener {
+                val cur = field.et.text.toString().trim()
+                field.et.setText(if (cur.isEmpty()) l.text else "$cur ${l.text}")
+                field.et.setSelection(field.et.text?.length ?: 0)
+            }
+            chips.addView(c, lp(WRAP, WRAP, l = 6))
+        }
+        val scroll = HorizontalScrollView(this)
+        scroll.isHorizontalScrollBarEnabled = false
+        scroll.addView(chips)
+        panelBox.addView(scroll, lp(MATCH, WRAP))
+
+        val use = filledButton("استفاده", R.drawable.ic_check)
+        val again = outlinedButton("عکس دوباره")
+        use.setOnClickListener {
+            val text = field.et.text.toString().trim()
+            if (text.isEmpty()) {
+                Toast.makeText(this, "اسم خالی است", Toast.LENGTH_SHORT).show()
+            } else {
+                setResult(RESULT_OK, Intent().putExtra("name", text))
+                finish()
+            }
+        }
+        again.setOnClickListener { backToCamera() }
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.addView(use, lp(0, dp(52), 2f, r = 6))
+        row.addView(again, lp(0, dp(52), 1f, l = 6))
+        panelBox.addView(row, lp(MATCH, WRAP, t = 16))
+        panel.visibility = View.VISIBLE
     }
 }
