@@ -59,6 +59,11 @@
         <item name="textAppearanceLabelSmall">@style/Text.LabelSmall</item>
     </style>
 
+    <style name="Theme.Rz.NoActionBar" parent="Theme.Rz">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+
     <style name="Text.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
