@@ -271,17 +271,12 @@ val CAT_BG = intArrayOf(R.color.rz_cat0_bg, R.color.rz_cat1_bg, R.color.rz_cat2_
 val CAT_FG = intArrayOf(R.color.rz_cat0_fg, R.color.rz_cat1_fg, R.color.rz_cat2_fg, R.color.rz_cat3_fg, R.color.rz_cat4_fg, R.color.rz_cat5_fg, R.color.rz_cat6_fg, R.color.rz_cat7_fg, R.color.rz_cat8_fg, R.color.rz_cat9_fg, R.color.rz_cat10_fg, R.color.rz_cat11_fg)
 val CAT_ACCENT = intArrayOf(R.color.rz_cat0_accent, R.color.rz_cat1_accent, R.color.rz_cat2_accent, R.color.rz_cat3_accent, R.color.rz_cat4_accent, R.color.rz_cat5_accent, R.color.rz_cat6_accent, R.color.rz_cat7_accent, R.color.rz_cat8_accent, R.color.rz_cat9_accent, R.color.rz_cat10_accent, R.color.rz_cat11_accent)
 
-fun catIndexOf(name: String): Int {
-    val i = CATS.indexOf(name)
-    return if (i < 0) CATS.size - 1 else i
-}
-
-// برچسب کوچک رنگی دسته
-fun Context.catTag(name: String): TextView {
-    val i = catIndexOf(name)
+// برچسب کوچک رنگی دسته (مسیر کامل مثل «یخچال › لبنیات»)
+fun Context.catTag(path: String): TextView {
+    val i = catColorIndex(path)
     val t = TextView(this)
     t.setTextAppearance(R.style.Text_LabelSmall)
-    t.text = name
+    t.text = catLabel(path)
     t.setTextColor(clr(CAT_FG[i]))
     t.background = roundBg(clr(CAT_BG[i]), 8)
     t.setPadding(dp(8), dp(1), dp(8), dp(1))

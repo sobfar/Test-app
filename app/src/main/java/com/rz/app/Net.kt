@@ -197,7 +197,7 @@ class Syncer(
                 ri.add(
                     RItem(
                         o.getString("id"), o.optString("barcode", ""), o.getString("name"), o.getString("date"),
-                        o.optInt("qty", 1), o.optString("cat", "سایر"), o.optLong("updated_at", 0L),
+                        o.optInt("qty", 1), normalizeCat(o.optString("cat", "سایر")), o.optLong("updated_at", 0L),
                         o.optInt("deleted", 0) != 0
                     )
                 )
@@ -208,7 +208,7 @@ class Syncer(
                 val o = ga.getJSONObject(k)
                 rr.add(
                     RReg(
-                        o.getString("barcode"), o.getString("name"), o.optString("cat", "سایر"),
+                        o.getString("barcode"), o.getString("name"), normalizeCat(o.optString("cat", "سایر")),
                         o.optLong("updated_at", 0L), o.optInt("deleted", 0) != 0
                     )
                 )

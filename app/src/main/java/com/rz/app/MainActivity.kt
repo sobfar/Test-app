@@ -79,12 +79,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var fabBox: LinearLayout
     private val statCards = ArrayList<LinearLayout>()
     private val statNums = ArrayList<TextView>()
-    private val catChips = ArrayList<Chip>()
+    private val mainChips = ArrayList<Chip>()
+    private lateinit var subRow: LinearLayout
+    private lateinit var subScroll: HorizontalScrollView
     private var items: MutableList<Item> = mutableListOf()
 
     // فیلتر وضعیت: 0 همه، 1 نزدیک انقضا، 2 منقضی، 3 هر دو (از اعلان و ویجت)
     private var statusFilter = 0
-    private var catSel = 0
+    private var mainSel = 0
+    private var subSel: String? = null
     private var groupByCat = false
 
     // اگر فرم افزودن/ویرایش باز باشد و از داخلش اسکن بزنیم، نتیجه به اینجا می‌رسد
@@ -323,8 +326,11 @@ class MainActivity : AppCompatActivity() {
         val glass = withAlpha(Color.WHITE, 0x33)
         val calBtn = iconButton(R.drawable.ic_calendar, glass, Color.WHITE, 44, "تقویم")
         calBtn.setOnClickListener { startActivity(Intent(this, CalendarActivity::class.java)) }
+        val todoBtn = iconButton(R.drawable.ic_checklist, glass, Color.WHITE, 44, "یادآورها")
+        todoBtn.setOnClickListener { startActivity(Intent(this, TodoActivity::class.java)) }
         val moreBtn = iconButton(R.drawable.ic_more_vert, glass, Color.WHITE, 44, "بیشتر")
         moreBtn.setOnClickListener { showMore(moreBtn) }
+        top.addView(todoBtn, lp(dp(44), dp(44), l = 8))
         top.addView(calBtn, lp(dp(44), dp(44), l = 8))
         top.addView(moreBtn, lp(dp(44), dp(44), l = 8))
         hero.addView(top, lp(MATCH, WRAP))
@@ -375,24 +381,33 @@ class MainActivity : AppCompatActivity() {
         searchCard.addView(searchRow, FrameLayout.LayoutParams(MATCH, dp(52)))
         body.addView(searchCard, lp(MATCH, dp(52)))
 
-        // ----- دسته‌ها -----
-        val chipRow = LinearLayout(this)
-        chipRow.orientation = LinearLayout.HORIZONTAL
-        for (i in 0..CATS.size) {
-            val c = if (i == 0) filterChip("همه") else catChip(i - 1, CATS[i - 1])
+        // ----- دسته‌ها (دو سطحی: اصلی و زیردسته) -----
+        val mainRow = LinearLayout(this)
+        mainRow.orientation = LinearLayout.HORIZONTAL
+        for (i in 0..CAT_MAINS.size) {
+            val c = if (i == 0) filterChip("همه") else catChip(catColorIndex(CAT_MAINS[i - 1]), CAT_MAINS[i - 1])
             c.setOnClickListener {
-                catSel = i
+                mainSel = i
+                subSel = null
                 updateChips()
                 refresh()
             }
-            catChips.add(c)
-            chipRow.addView(c, lp(WRAP, WRAP, l = 6))
+            mainChips.add(c)
+            mainRow.addView(c, lp(WRAP, WRAP, l = 6))
         }
+        val mainScroll = HorizontalScrollView(this)
+        mainScroll.isHorizontalScrollBarEnabled = false
+        mainScroll.addView(mainRow)
+        body.addView(mainScroll, lp(MATCH, WRAP, t = 8))
+
+        subRow = LinearLayout(this)
+        subRow.orientation = LinearLayout.HORIZONTAL
+        subScroll = HorizontalScrollView(this)
+        subScroll.isHorizontalScrollBarEnabled = false
+        subScroll.addView(subRow)
+        subScroll.visibility = View.GONE
+        body.addView(subScroll, lp(MATCH, WRAP, t = 4))
         updateChips()
-        val chipScroll = HorizontalScrollView(this)
-        chipScroll.isHorizontalScrollBarEnabled = false
-        chipScroll.addView(chipRow)
-        body.addView(chipScroll, lp(MATCH, WRAP, t = 8))
 
         // ----- لیست -----
         adapter = RowAdapter()
@@ -500,7 +515,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateChips() {
-        for ((i, c) in catChips.withIndex()) c.isChecked = (i == catSel)
+        for ((i, c) in mainChips.withIndex()) c.isChecked = (i == mainSel)
+        subRow.removeAllViews()
+        if (mainSel == 0) {
+            subScroll.visibility = View.GONE
+            return
+        }
+        subScroll.visibility = View.VISIBLE
+        val main = CAT_MAINS[mainSel - 1]
+        val all = filterChip("همه‌ی " + main)
+        all.isChecked = (subSel == null)
+        all.setOnClickListener {
+            subSel = null
+            updateChips()
+            refresh()
+        }
+        subRow.addView(all, lp(WRAP, WRAP, l = 6))
+        for (sName in subsFor(this, main)) {
+            val c = catChip(catColorIndex(makeCat(main, sName)), sName)
+            c.isChecked = (subSel == sName)
+            c.setOnClickListener {
+                subSel = sName
+                updateChips()
+                refresh()
+            }
+            subRow.addView(c, lp(WRAP, WRAP, l = 6))
+        }
     }
 
     // وقتی از اعلان یا ویجت باز شود، فقط کالاهای نزدیک انقضا و منقضی نشان داده می‌شود
@@ -585,7 +625,11 @@ class MainActivity : AppCompatActivity() {
 
         val warn = Prefs.days(this)
         var shown: List<Item> = items
-        if (catSel > 0) shown = shown.filter { it.cat == CATS[catSel - 1] }
+        if (mainSel > 0) {
+            val m = CAT_MAINS[mainSel - 1]
+            val sb = subSel
+            shown = shown.filter { catMain(it.cat) == m && (sb == null || catSub(it.cat) == sb) }
+        }
         shown = when (statusFilter) {
             1 -> shown.filter { daysLeft(it) in 0..warn }
             2 -> shown.filter { daysLeft(it) < 0 }
@@ -595,15 +639,20 @@ class MainActivity : AppCompatActivity() {
         val q = searchEt.text.toString().trim()
         if (q.isNotEmpty()) {
             val qd = normDigits(q)
-            shown = shown.filter { it.name.contains(q, true) || it.barcode.contains(qd) }
+            shown = shown.filter {
+                it.name.contains(q, true) || it.barcode.contains(qd) || catLabel(it.cat).contains(q, true)
+            }
         }
 
         val rows = ArrayList<Any>()
         if (groupByCat) {
             val grouped = shown.groupBy { it.cat }
-            for (cat in CATS) {
+            val order = grouped.keys.sortedWith(
+                compareBy<String>({ CAT_MAINS.indexOf(catMain(it)).let { i -> if (i < 0) 99 else i } }, { catSub(it) ?: "" })
+            )
+            for (cat in order) {
                 val g = grouped[cat] ?: continue
-                rows.add(cat + "  ·  " + toFa("${g.size}"))
+                rows.add(catLabel(cat) + "  ·  " + toFa("${g.size}"))
                 rows.addAll(g)
             }
         } else {
@@ -907,25 +956,9 @@ class MainActivity : AppCompatActivity() {
         }
         box.addView(nameF.til, lp(MATCH, WRAP, t = 12))
 
-        // دسته
-        box.addView(label(R.style.Text_LabelLarge, "دسته‌بندی", p.onSurfaceVariant), lp(WRAP, WRAP, t = 16, b = 4))
-        val catGroup = ChipGroup(this)
-        catGroup.isSingleSelection = true
-        catGroup.isSelectionRequired = true
-        catGroup.chipSpacingHorizontal = dp(8)
-        catGroup.chipSpacingVertical = dp(0)
-        val startCat = CATS.indexOf(existing?.cat ?: pre?.second ?: "سایر")
-        var catSelDlg = if (startCat >= 0) startCat else CATS.size - 1
-        val dlgChips = ArrayList<Chip>()
-        for ((i, name) in CATS.withIndex()) {
-            val c = catChip(i, name)
-            c.id = View.generateViewId()
-            c.setOnClickListener { catSelDlg = i }
-            dlgChips.add(c)
-            catGroup.addView(c)
-        }
-        catGroup.check(dlgChips[catSelDlg].id)
-        box.addView(catGroup, lp(MATCH, WRAP))
+        // دسته (شاخه‌ای)
+        val picker = CategoryPicker(this, existing?.cat ?: pre?.second ?: DEFAULT_CAT)
+        box.addView(picker.view, lp(MATCH, WRAP))
 
         // اسکن بارکد از داخل فرم
         bcF.til.setEndIconOnClickListener {
@@ -934,11 +967,7 @@ class MainActivity : AppCompatActivity() {
                 val f = lookup(code)
                 if (f != null) {
                     if (nameF.et.text.toString().trim().isEmpty()) nameF.et.setText(f.first)
-                    val i = CATS.indexOf(f.second)
-                    if (i >= 0) {
-                        catSelDlg = i
-                        catGroup.check(dlgChips[i].id)
-                    }
+                    picker.setValue(f.second)
                 }
             }
             scanLauncher.launch(Intent(this, ScanActivity::class.java))
@@ -1042,7 +1071,7 @@ class MainActivity : AppCompatActivity() {
             }
             val q = normDigits(qtyEt.text.toString()).trim().toIntOrNull() ?: 1
             val bc = normDigits(bcF.et.text.toString()).trim()
-            val cat = CATS[catSelDlg]
+            val cat = picker.value
             val iso = d.toString()
             val item = Item(
                 bc, n, iso, if (q < 1) 1 else q, cat,

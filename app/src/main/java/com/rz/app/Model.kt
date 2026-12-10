@@ -6,11 +6,6 @@ import java.util.UUID
 
 // کد خالص (بدون وابستگی به اندروید): مدل داده و پایگاه محلی با پشتیبانی از همگام‌سازی
 
-val CATS = listOf(
-    "یخچال", "فریزر", "لبنیات", "پروتئینی", "نوشیدنی", "حبوبات",
-    "کنسرویجات", "شوینده‌ها", "اسنک‌ها", "دارو", "بهداشتی و آرایشی", "سایر"
-)
-
 // date = تاریخ میلادی ISO.
 // dirty: تغییر ارسال‌نشده دارد. full: باید کل ردیف ارسال شود.
 // pending: مجموع تغییر تعداد (مثلا مصرف −۱) که باید به‌صورت اتمیک به سرور برود.
@@ -73,7 +68,7 @@ class LocalDb(private val kv: KV) {
             name = o.getString("n"),
             date = o.getString("d"),
             qty = o.optInt("q", 1),
-            cat = if (cat0 in CATS) cat0 else "سایر",
+            cat = normalizeCat(cat0),
             id = o.optString("id", ""),
             updatedAt = o.optLong("u", 0L),
             deleted = o.optBoolean("x", false),
@@ -297,7 +292,7 @@ class LocalDb(private val kv: KV) {
             val cat0 = o.optString("c", "سایر")
             out.add(
                 Reg(
-                    o.getString("b"), o.getString("n"), if (cat0 in CATS) cat0 else "سایر",
+                    o.getString("b"), o.getString("n"), normalizeCat(cat0),
                     o.optLong("u", 0L), o.optBoolean("x", false), o.optBoolean("y", false)
                 )
             )

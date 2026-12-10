@@ -85,6 +85,32 @@ object Prefs {
     fun theme(c: Context) = sp(c).getInt("theme", 0)
     fun setTheme(c: Context, v: Int) = sp(c).edit().putInt("theme", v).apply()
 
+    // آلارم برای کالاهای خیلی نزدیک به انقضا
+    fun alarmEnabled(c: Context) = sp(c).getBoolean("alarm_on", true)
+    fun alarmDays(c: Context) = sp(c).getInt("alarm_days", 2)
+    fun alarmMode(c: Context) = sp(c).getInt("alarm_mode", 1)   // 0 اعلان، 1 آلارم، 2 هر دو
+    fun setAlarm(c: Context, enabled: Boolean, days: Int, mode: Int) {
+        sp(c).edit().putBoolean("alarm_on", enabled).putInt("alarm_days", days).putInt("alarm_mode", mode).apply()
+    }
+
+    // زیردسته‌هایی که کاربر خودش اضافه کرده (روی همین گوشی)
+    fun customSubs(c: Context, main: String): List<String> {
+        val o = JSONObject(sp(c).getString("custom_subs", "{}") ?: "{}")
+        val a = o.optJSONArray(main) ?: return emptyList()
+        val out = ArrayList<String>()
+        for (i in 0 until a.length()) out.add(a.getString(i))
+        return out
+    }
+
+    fun addCustomSub(c: Context, main: String, sub: String) {
+        val o = JSONObject(sp(c).getString("custom_subs", "{}") ?: "{}")
+        val a = o.optJSONArray(main) ?: JSONArray()
+        for (i in 0 until a.length()) if (a.getString(i) == sub) return
+        a.put(sub)
+        o.put(main, a)
+        sp(c).edit().putString("custom_subs", o.toString()).apply()
+    }
+
     // ساعت‌های اعلان به صورت HH:MM
     fun times(c: Context): MutableList<String> {
         val s = sp(c).getString("times", "09:00") ?: "09:00"
@@ -136,71 +162,16 @@ fun expirySummary(list: List<Item>): Pair<String, String> {
     return Pair(short, big)
 }
 
-fun sendNotification(c: Context, text: String, big: String? = null) {
-    val nm = c.getSystemService(NotificationManager::class.java)
-    nm.createNotificationChannel(
-        NotificationChannel("expiry", "انقضا", NotificationManager.IMPORTANCE_DEFAULT)
-    )
-    val open = Intent(c, MainActivity::class.java)
-        .putExtra("soon", true)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    val pi = PendingIntent.getActivity(
-        c, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    )
-    val b = Notification.Builder(c, "expiry")
-        .setSmallIcon(R.drawable.ic_notif)
-        .setColor(0xFF036B5C.toInt())
-        .setContentTitle("هشدار تاریخ انقضا")
-        .setContentText(text)
-        .setContentIntent(pi)
-        .setAutoCancel(true)
-    if (big != null) b.setStyle(Notification.BigTextStyle().bigText(big))
-    nm.notify(1, b.build())
-}
-
-// برای هر ساعت تنظیم‌شده یک کار تکراری روزانه ثبت می‌شود.
-// keep = true: اگر قبلا زمان‌بندی شده، دست نزن (موقع باز شدن اپ)
+// اعلان و آلارم‌ها از طریق AlarmManager زمان‌بندی می‌شوند (Alerts.kt)
 fun scheduleReminder(c: Context, keep: Boolean) {
-    val wm = WorkManager.getInstance(c)
-    wm.cancelUniqueWork("expiry")
-    if (!keep || !Prefs.enabled(c)) wm.cancelAllWorkByTag("expiry-times")
-    if (!Prefs.enabled(c)) return
-    val now = LocalDateTime.now()
-    for (t in Prefs.times(c)) {
-        val parts = t.split(":")
-        val h = parts.getOrNull(0)?.toIntOrNull() ?: continue
-        val m = parts.getOrNull(1)?.toIntOrNull() ?: continue
-        var next = now.toLocalDate().atTime(h, m)
-        if (!next.isAfter(now)) next = next.plusDays(1)
-        val delay = Duration.between(now, next).toMillis()
-        val req = PeriodicWorkRequest.Builder(ExpiryWorker::class.java, 1, TimeUnit.DAYS)
-            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
-            .addTag("expiry-times")
-            .build()
-        val policy = if (keep) ExistingPeriodicWorkPolicy.KEEP
-        else ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE
-        wm.enqueueUniquePeriodicWork("expiry_" + t, policy, req)
+    // زمان‌بندی‌های قدیمی WorkManager (نسخه‌های قبلی) پاک می‌شوند
+    try {
+        WorkManager.getInstance(c).cancelAllWorkByTag("expiry-times")
+        WorkManager.getInstance(c).cancelUniqueWork("expiry")
+    } catch (e: Exception) {
+        // مهم نیست
     }
-}
-
-class ExpiryWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
-    override fun doWork(): Result {
-        val c = applicationContext
-        try {
-            SyncEngine.syncBlocking(c)
-        } catch (e: Exception) {
-            // اگر اینترنت نبود، با داده‌ی فعلی اعلان ساخته می‌شود
-        }
-        updateWidgets(c)
-        if (Prefs.enabled(c)) {
-            val list = expiringItems(c)
-            if (list.isNotEmpty()) {
-                val m = expirySummary(list)
-                sendNotification(c, m.first, m.second)
-            }
-        }
-        return Result.success()
-    }
+    Alerts.scheduleAll(c)
 }
 
 // ---------- پشتیبان‌گیری ----------
@@ -239,7 +210,7 @@ fun importBackup(c: Context, text: String): Int {
             val id = x.optString("id", "")
             val item = Item(
                 x.getString("b"), x.getString("n"), x.getString("d"),
-                x.optInt("q", 1), if (cat0 in CATS) cat0 else "سایر",
+                x.optInt("q", 1), normalizeCat(cat0),
                 id = if (id.isNotEmpty()) id else java.util.UUID.randomUUID().toString()
             )
             LocalDate.parse(item.date)
@@ -259,7 +230,7 @@ fun importBackup(c: Context, text: String): Int {
             val bc = x.getString("b")
             val cat0 = x.optString("c", "سایر")
             if (regs.none { it.barcode == bc }) {
-                regs.add(Reg(bc, x.getString("n"), if (cat0 in CATS) cat0 else "سایر"))
+                regs.add(Reg(bc, x.getString("n"), normalizeCat(cat0)))
             }
         }
         Store.saveReg(c, regs)

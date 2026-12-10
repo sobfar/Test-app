@@ -6,7 +6,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -128,11 +130,13 @@ class SettingsActivity : AppCompatActivity() {
 
     private val times = mutableListOf<String>()
     private var days = 3
+    private var alarmDays = 2
+    private var alarmMode = 1
+    private lateinit var alarmSw: MaterialSwitch
     private lateinit var enabledSw: MaterialSwitch
     private lateinit var expiredSw: MaterialSwitch
     private lateinit var contSw: MaterialSwitch
     private lateinit var timesGroup: ChipGroup
-    private lateinit var daysNum: TextView
 
     private val exportLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -176,6 +180,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun persist() {
         Prefs.save(this, enabledSw.isChecked, days, times, expiredSw.isChecked, contSw.isChecked)
+        Prefs.setAlarm(this, alarmSw.isChecked, alarmDays, alarmMode)
         scheduleReminder(this, false)
     }
 
@@ -233,6 +238,8 @@ class SettingsActivity : AppCompatActivity() {
 
         times.addAll(Prefs.times(this))
         days = Prefs.days(this)
+        alarmDays = Prefs.alarmDays(this)
+        alarmMode = Prefs.alarmMode(this)
 
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
@@ -325,61 +332,137 @@ class SettingsActivity : AppCompatActivity() {
         contSw = cont.second
         scan.add(cont.first)
 
-        // ----- اعلان‌ها -----
-        val notif = Section(this, box, "اعلان‌ها")
-        val en = switchRow(this, "فعال بودن اعلان‌ها", null, Prefs.enabled(this)) { persist() }
+        // ----- اعلان و آلارم -----
+        val notif = Section(this, box, "اعلان و آلارم")
+        val en = switchRow(this, "اعلان و آلارم روزانه", "سر ساعت‌های پایین، کالاهای نزدیک انقضا بررسی می‌شوند", Prefs.enabled(this)) { persist() }
         enabledSw = en.second
         notif.add(en.first)
 
-        val daysRow = rowBase(this)
-        daysRow.addView(textsBox(this, "هشدار چند روز قبل از انقضا", null), lp(0, WRAP, 1f))
-        daysNum = label(R.style.Text_TitleMedium, toFa("$days"), p.onSurface)
-        daysNum.gravity = Gravity.CENTER
-        val dMinus = iconButton(R.drawable.ic_remove, p.secondaryContainer, p.onSecondaryContainer, 40, "کم")
-        val dPlus = iconButton(R.drawable.ic_add, p.secondaryContainer, p.onSecondaryContainer, 40, "زیاد")
-        dMinus.setOnClickListener {
-            if (days > 0) {
-                days--
-                daysNum.text = toFa("$days")
-                persist()
+        fun stepperRow(title: String, sub: String, initial: Int, max: Int, onChange: (Int) -> Unit): View {
+            val row = rowBase(this)
+            row.addView(textsBox(this, title, sub), lp(0, WRAP, 1f))
+            var v = initial
+            val num = label(R.style.Text_TitleMedium, toFa("$v"), p.onSurface)
+            num.gravity = Gravity.CENTER
+            val minus = iconButton(R.drawable.ic_remove, p.secondaryContainer, p.onSecondaryContainer, 40, "کم")
+            val plus = iconButton(R.drawable.ic_add, p.secondaryContainer, p.onSecondaryContainer, 40, "زیاد")
+            minus.setOnClickListener {
+                if (v > 0) {
+                    v--
+                    num.text = toFa("$v")
+                    onChange(v)
+                }
             }
-        }
-        dPlus.setOnClickListener {
-            if (days < 365) {
-                days++
-                daysNum.text = toFa("$days")
-                persist()
+            plus.setOnClickListener {
+                if (v < max) {
+                    v++
+                    num.text = toFa("$v")
+                    onChange(v)
+                }
             }
+            row.addView(minus)
+            row.addView(num, lp(dp(48), WRAP))
+            row.addView(plus)
+            return row
         }
-        daysRow.addView(dMinus)
-        daysRow.addView(daysNum, lp(dp(48), WRAP))
-        daysRow.addView(dPlus)
-        notif.add(daysRow)
 
-        val ex = switchRow(this, "کالاهای منقضی‌شده هم در اعلان بیاید", null, Prefs.expired(this)) { persist() }
+        notif.add(stepperRow("اعلان از چند روز مانده به انقضا", "پیش‌فرض ۳ روز", days, 365) {
+            days = it
+            persist()
+        })
+
+        val al = switchRow(
+            this, "آلارم برای کالاهای خیلی نزدیک به انقضا",
+            "هر روز سر ساعت‌های پایین، تا وقتی کالا مصرف یا حذف نشده", Prefs.alarmEnabled(this)
+        ) { persist() }
+        alarmSw = al.second
+        notif.add(al.first)
+
+        notif.add(stepperRow("آلارم از چند روز مانده", "پیش‌فرض ۲ روز؛ ۰ یعنی فقط روز آخر و منقضی‌ها", alarmDays, 30) {
+            alarmDays = it
+            persist()
+        })
+
+        val modeBox = LinearLayout(this)
+        modeBox.orientation = LinearLayout.VERTICAL
+        modeBox.setPadding(dp(16), dp(12), dp(16), dp(12))
+        modeBox.addView(label(R.style.Text_BodyLarge, "نوع هشدار برای کالاهای فوری", p.onSurface))
+        val modeGroup = ChipGroup(this)
+        modeGroup.isSingleSelection = true
+        modeGroup.isSelectionRequired = true
+        modeGroup.chipSpacingHorizontal = dp(8)
+        val modeChips = ArrayList<Chip>()
+        for ((i, n) in listOf("فقط اعلان", "فقط آلارم", "آلارم و اعلان").withIndex()) {
+            val c = filterChip(n)
+            c.id = View.generateViewId()
+            c.setOnClickListener {
+                alarmMode = i
+                persist()
+            }
+            modeChips.add(c)
+            modeGroup.addView(c)
+        }
+        modeGroup.check(modeChips[alarmMode.coerceIn(0, 2)].id)
+        modeBox.addView(modeGroup, lp(MATCH, WRAP, t = 8))
+        notif.add(modeBox)
+
+        val ex = switchRow(this, "کالاهای منقضی‌شده هم هشدار بگیرند", null, Prefs.expired(this)) { persist() }
         expiredSw = ex.second
         notif.add(ex.first)
 
         val timesBox = LinearLayout(this)
         timesBox.orientation = LinearLayout.VERTICAL
         timesBox.setPadding(dp(16), dp(12), dp(16), dp(12))
-        timesBox.addView(label(R.style.Text_BodyLarge, "ساعت‌های اعلان در روز", p.onSurface))
+        timesBox.addView(label(R.style.Text_BodyLarge, "ساعت‌های هشدار در روز", p.onSurface))
         timesGroup = ChipGroup(this)
         timesGroup.chipSpacingHorizontal = dp(8)
         timesBox.addView(timesGroup, lp(MATCH, WRAP, t = 8))
         notif.add(timesBox)
         renderTimes()
 
-        notif.add(actionRow(this, "ارسال اعلان آزمایشی", "اندروید زمان اعلان را دقیق اجرا نمی‌کند و ممکن است کمی جابه‌جا شود", R.drawable.ic_bell) {
+        fun notifOk(): Boolean {
             if (Build.VERSION.SDK_INT >= 33 &&
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
             ) {
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
                 Toast.makeText(this, "اجازه‌ی اعلان را بده و دوباره امتحان کن", Toast.LENGTH_LONG).show()
-            } else {
-                sendNotification(this, "این یک اعلان آزمایشی است")
+                return false
             }
+            return true
+        }
+        notif.add(actionRow(this, "تست اعلان", "همین الان یک اعلان می‌فرستد", R.drawable.ic_bell) {
+            if (notifOk()) Alerts.testNotify(this)
+        })
+        notif.add(actionRow(this, "تست آلارم", "با صدای آلارم؛ برای خاموش کردنش «خاموش» را بزن", R.drawable.ic_bell) {
+            if (notifOk()) Alerts.testAlarm(this)
+        })
+
+        // ----- تضمین کارکرد آلارم -----
+        val reliab = Section(this, box, "تضمین کارکرد آلارم")
+        reliab.add(actionRow(
+            this, "اجازه‌ی آلارم دقیق",
+            if (Alerts.exactAllowed(this)) "فعال است ✓" else "غیرفعال؛ بزن تا تنظیمات باز شود",
+            R.drawable.ic_check
+        ) {
+            if (Build.VERSION.SDK_INT >= 31 && !Alerts.exactAllowed(this)) {
+                startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+            } else {
+                Toast.makeText(this, "این اجازه فعال است", Toast.LENGTH_SHORT).show()
+            }
+        })
+        reliab.add(actionRow(
+            this, "فعالیت بدون محدودیت باتری",
+            "بعضی گوشی‌ها (شیائومی، سامسونگ، ...) برنامه را می‌بندند و آلارم نمی‌رسد؛ اینجا Rz را «بدون محدودیت» کن",
+            R.drawable.ic_refresh
+        ) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        })
+        reliab.add(actionRow(this, "صدا و رفتار آلارم", "تنظیمات اعلان سیستم برای کانال «آلارم»", R.drawable.ic_settings) {
+            val i = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            i.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            i.putExtra(Settings.EXTRA_CHANNEL_ID, Alerts.CH_ALARM)
+            startActivity(i)
         })
 
         // ----- امنیت -----
@@ -686,7 +769,7 @@ class CalendarActivity : AppCompatActivity() {
                 val tb = LinearLayout(this)
                 tb.orientation = LinearLayout.VERTICAL
                 tb.addView(label(R.style.Text_BodyLarge, it.name + (if (it.qty > 1) "  ×" + toFa("${it.qty}") else ""), p.onSurface))
-                tb.addView(label(R.style.Text_BodySmall, it.cat + "  ·  " + statusText(dl), p.onSurfaceVariant), lp(WRAP, WRAP, t = 2))
+                tb.addView(label(R.style.Text_BodySmall, catLabel(it.cat) + "  ·  " + statusText(dl), p.onSurfaceVariant), lp(WRAP, WRAP, t = 2))
                 r.addView(tb, lp(0, WRAP, 1f))
                 inner.addView(r)
             }
@@ -784,7 +867,7 @@ class BarcodesActivity : AppCompatActivity() {
             val code = label(R.style.Text_BodySmall, reg.barcode, p.onSurfaceVariant)
             code.textDirection = View.TEXT_DIRECTION_LTR
             tb.addView(code, lp(WRAP, WRAP, t = 2))
-            tb.addView(label(R.style.Text_LabelMedium, reg.cat, p.primary), lp(WRAP, WRAP, t = 4))
+            tb.addView(catTag(reg.cat), lp(WRAP, WRAP, t = 6))
             row.addView(tb, lp(0, WRAP, 1f))
             if (canEdit) {
                 val edit = iconButton(R.drawable.ic_edit, p.secondaryContainer, p.onSecondaryContainer, 40, "ویرایش")
@@ -860,23 +943,8 @@ class BarcodesActivity : AppCompatActivity() {
         nameF.et.setText(old?.name ?: "")
         box.addView(nameF.til, lp(MATCH, WRAP, t = 12))
 
-        box.addView(label(R.style.Text_LabelLarge, "دسته‌بندی پیش‌فرض", p.onSurfaceVariant), lp(WRAP, WRAP, t = 16, b = 4))
-        val group = ChipGroup(this)
-        group.isSingleSelection = true
-        group.isSelectionRequired = true
-        group.chipSpacingHorizontal = dp(8)
-        val startCat = CATS.indexOf(old?.cat ?: "سایر")
-        var sel = if (startCat >= 0) startCat else CATS.size - 1
-        val chips = ArrayList<Chip>()
-        for ((i, n) in CATS.withIndex()) {
-            val c = filterChip(n)
-            c.id = View.generateViewId()
-            c.setOnClickListener { sel = i }
-            chips.add(c)
-            group.addView(c)
-        }
-        group.check(chips[sel].id)
-        box.addView(group, lp(MATCH, WRAP))
+        val picker = CategoryPicker(this, old?.cat ?: DEFAULT_CAT)
+        box.addView(picker.view, lp(MATCH, WRAP))
 
         val save = filledButton("ذخیره", R.drawable.ic_check)
         val cancel = outlinedButton("لغو")
@@ -898,7 +966,7 @@ class BarcodesActivity : AppCompatActivity() {
                 err.show("اسم کالا را وارد کن")
                 return@setOnClickListener
             }
-            val e = saveEdit(old, bc, n, CATS[sel])
+            val e = saveEdit(old, bc, n, picker.value)
             if (e != null) {
                 err.show(e)
                 return@setOnClickListener
