@@ -435,7 +435,10 @@ class SettingsActivity : AppCompatActivity() {
             if (notifOk()) Alerts.testNotify(this)
         })
         notif.add(actionRow(this, "تست آلارم", "با صدای آلارم؛ برای خاموش کردنش «خاموش» را بزن", R.drawable.ic_bell) {
-            if (notifOk()) Alerts.testAlarm(this)
+            if (notifOk()) {
+                if (Alerts.screenPermissionGranted(this)) Alerts.testAlarm(this)
+                else askAlarmScreenPermission(this) { Alerts.testAlarm(this) }
+            }
         })
 
         // ----- تضمین کارکرد آلارم -----
@@ -457,6 +460,34 @@ class SettingsActivity : AppCompatActivity() {
             R.drawable.ic_refresh
         ) {
             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        })
+        reliab.add(actionRow(
+            this, "نمایش آلارم روی صفحه",
+            if (Alerts.screenPermissionGranted(this)) "فعال است ✓"
+            else "غیرفعال؛ بدون آن صفحه‌ی آلارم خودش باز نمی‌شود. بزن و «نمایش روی برنامه‌های دیگر» را روشن کن",
+            R.drawable.ic_bell
+        ) {
+            if (Alerts.screenPermissionGranted(this)) {
+                Toast.makeText(this, "این اجازه فعال است", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
+        })
+        if (Build.VERSION.SDK_INT >= 34) {
+            reliab.add(actionRow(
+                this, "نمایش تمام‌صفحه روی قفل گوشی",
+                if (Alerts.fullScreenAllowed(this)) "فعال است ✓" else "غیرفعال؛ بزن و اجازه را بده",
+                R.drawable.ic_lock
+            ) {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+            })
+        }
+        reliab.add(actionRow(
+            this, "گوشی شیائومی، اوپو، ویوو یا سامسونگ؟",
+            "تو تنظیمات برنامه، «نمایش پنجره‌های بازشو در پس‌زمینه» و «نمایش در صفحه‌ی قفل» را هم روشن کن و «شروع خودکار» را بده",
+            R.drawable.ic_settings
+        ) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
         reliab.add(actionRow(this, "صدا و رفتار آلارم", "تنظیمات اعلان سیستم برای کانال «آلارم»", R.drawable.ic_settings) {
             val i = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)

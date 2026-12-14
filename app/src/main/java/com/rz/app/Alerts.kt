@@ -13,8 +13,10 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -22,6 +24,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -183,7 +186,7 @@ object Alerts {
         if (t.alarm) postAlarm(c, nid, "⏰ " + t.title, text, text, "todo", id)
         else postNotify(c, nid, "یادآور: " + t.title, text, text)
         if (!snooze && t.repeat != 0) {
-            TodoStore.upsert(c, t.copy(due = TodoStore.nextDue(t.due, t.repeat, System.currentTimeMillis())))
+            TodoStore.upsert(c, t.copy(due = TodoStore.nextRun(t, System.currentTimeMillis())))
         }
     }
 
@@ -212,14 +215,11 @@ object Alerts {
     // آلارم: اعلان با صدای آلارم که تا خاموش شدن تکرار می‌شود + صفحه‌ی تمام‌صفحه روی قفل گوشی
     fun postAlarm(c: Context, nid: Int, title: String, text: String, big: String?, kind: String, ref: String) {
         ensureChannels(c)
-        val full = PendingIntent.getActivity(
-            c, nid,
-            Intent(c, AlarmActivity::class.java)
-                .putExtra("title", title).putExtra("text", big ?: text)
-                .putExtra("nid", nid).putExtra("kind", kind).putExtra("ref", ref)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            FLAGS
-        )
+        val alarmIntent = Intent(c, AlarmActivity::class.java)
+            .putExtra("title", title).putExtra("text", big ?: text)
+            .putExtra("nid", nid).putExtra("kind", kind).putExtra("ref", ref)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val full = PendingIntent.getActivity(c, nid, alarmIntent, FLAGS)
         val stop = pi(c, nid + 10, rIntent(c, ACT_STOP).putExtra("nid", nid))
         val snooze = pi(
             c, nid + 20,
@@ -242,6 +242,24 @@ object Alerts {
         val n = b.build()
         n.flags = n.flags or Notification.FLAG_INSISTENT
         c.getSystemService(NotificationManager::class.java).notify(nid, n)
+
+        // اندروید اجازه نمی‌دهد برنامه‌ی پس‌زمینه خودش صفحه باز کند؛ مگر اینکه کاربر
+        // اجازه‌ی «نمایش روی برنامه‌های دیگر» را داده باشد. در آن صورت آلارم روی صفحه می‌آید.
+        if (screenPermissionGranted(c)) {
+            try {
+                c.startActivity(alarmIntent)
+            } catch (e: Exception) {
+                // اعلان تمام‌صفحه هنوز کار می‌کند
+            }
+        }
+    }
+
+    fun screenPermissionGranted(c: Context): Boolean = Settings.canDrawOverlays(c)
+
+    // اجازه‌ی نمایش تمام‌صفحه روی قفل (اندروید ۱۴ به بالا)
+    fun fullScreenAllowed(c: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return true
+        return c.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
     }
 
     fun stop(c: Context, nid: Int) {
@@ -265,6 +283,25 @@ object Alerts {
     fun testAlarm(c: Context) {
         postAlarm(c, NID_TEST + 1, "⏰ آلارم آزمایشی", "اگر این صدا را می‌شنوی، آلارم درست کار می‌کند", null, "test", "")
     }
+}
+
+// اگر اجازه‌ی نمایش روی صفحه داده نشده، توضیح می‌دهد و تنظیمات را باز می‌کند
+fun askAlarmScreenPermission(a: AppCompatActivity, onSkip: (() -> Unit)?) {
+    if (Alerts.screenPermissionGranted(a)) {
+        onSkip?.invoke()
+        return
+    }
+    MaterialAlertDialogBuilder(a)
+        .setTitle("آلارم روی صفحه بیاید؟")
+        .setMessage(
+            "اندروید بدون اجازه‌ی «نمایش روی برنامه‌های دیگر» فقط یک اعلان نشان می‌دهد و صفحه‌ی آلارم خودش باز نمی‌شود. " +
+                "اجازه را بده تا آلارم همان لحظه روی صفحه بیاید."
+        )
+        .setPositiveButton("باز کردن تنظیمات") { _, _ ->
+            a.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + a.packageName)))
+        }
+        .setNegativeButton("بعدا") { _, _ -> onSkip?.invoke() }
+        .show()
 }
 
 class AlertReceiver : BroadcastReceiver() {
@@ -294,6 +331,12 @@ class BootReceiver : BroadcastReceiver() {
 
 // صفحه‌ی تمام‌صفحه‌ی آلارم (روی قفل گوشی هم نمایش داده می‌شود)
 class AlarmActivity : AppCompatActivity() {
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recreate()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

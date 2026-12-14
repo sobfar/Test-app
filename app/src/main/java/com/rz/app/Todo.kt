@@ -36,17 +36,6 @@ import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
 
-// repeat: 0 یک‌بار، 1 هر روز، 2 هر هفته
-data class Todo(
-    val id: String,
-    val title: String,
-    val note: String,
-    val due: Long,
-    val repeat: Int,
-    val alarm: Boolean,
-    val done: Boolean
-)
-
 // یادآورها فقط روی همین گوشی ذخیره می‌شوند
 object TodoStore {
     private fun sp(c: Context) = c.applicationContext.getSharedPreferences("rz_todo", Context.MODE_PRIVATE)
@@ -59,7 +48,8 @@ object TodoStore {
             out.add(
                 Todo(
                     o.getString("id"), o.getString("t"), o.optString("n", ""), o.getLong("d"),
-                    o.optInt("r", 0), o.optBoolean("a", false), o.optBoolean("x", false)
+                    o.optInt("r", 0), o.optBoolean("a", false), o.optBoolean("x", false),
+                    o.optInt("w", 0), o.optInt("m", 1)
                 )
             )
         }
@@ -72,6 +62,7 @@ object TodoStore {
             a.put(
                 JSONObject().put("id", t.id).put("t", t.title).put("n", t.note).put("d", t.due)
                     .put("r", t.repeat).put("a", t.alarm).put("x", t.done)
+                    .put("w", t.weekday).put("m", t.monthDay)
             )
         }
         sp(c).edit().putString("list", a.toString()).apply()
@@ -92,23 +83,12 @@ object TodoStore {
         saveAll(c, all(c).filter { it.id != id })
     }
 
-    // نوبت بعدیِ یادآور تکراری (اولین زمان بعد از «اکنون»)
-    fun nextDue(due: Long, repeat: Int, now: Long): Long {
-        val zone = ZoneId.systemDefault()
-        var d = Instant.ofEpochMilli(due).atZone(zone)
-        val step = if (repeat == 2) 7L else 1L
-        var guard = 0
-        while (d.toInstant().toEpochMilli() <= now && guard < 5000) {
-            d = d.plusDays(step)
-            guard++
-        }
-        return d.toInstant().toEpochMilli()
-    }
+    fun nextRun(t: Todo, now: Long): Long = todoNextRun(t, now)
 
     // انجام شد: یادآور یک‌باره بسته می‌شود، یادآور تکراری به نوبت بعد می‌رود
     fun complete(c: Context, t: Todo) {
         if (t.repeat == 0) upsert(c, t.copy(done = true))
-        else upsert(c, t.copy(due = nextDue(t.due, t.repeat, System.currentTimeMillis())))
+        else upsert(c, t.copy(due = nextRun(t, System.currentTimeMillis())))
     }
 }
 
@@ -166,6 +146,19 @@ private fun dueLabel(due: Long): String {
         else -> Jalali.format(z.toLocalDate())
     }
     return day + "  ·  " + toFa(String.format(Locale.US, "%02d:%02d", z.hour, z.minute))
+}
+
+private fun hhmm(due: Long): String {
+    val z = LocalDateTime.ofInstant(Instant.ofEpochMilli(due), ZoneId.systemDefault())
+    return toFa(String.format(Locale.US, "%02d:%02d", z.hour, z.minute))
+}
+
+// زمان‌بندی خوانا: «هر روز · ۱۸:۰۰»، «هر یکشنبه · ۰۹:۰۰»، «هر ماه (روز ۵) · ۱۰:۳۰»
+private fun scheduleLabel(t: Todo): String = when (t.repeat) {
+    1 -> "هر روز  ·  " + hhmm(t.due)
+    2 -> "هر " + WEEKDAYS[t.weekday.coerceIn(0, 6)] + "  ·  " + hhmm(t.due)
+    3 -> "هر ماه (روز " + toFa("${t.monthDay}") + ")  ·  " + hhmm(t.due)
+    else -> dueLabel(t.due)
 }
 
 class TodoActivity : AppCompatActivity() {
@@ -299,16 +292,13 @@ class TodoActivity : AppCompatActivity() {
         val meta = LinearLayout(this)
         meta.orientation = LinearLayout.HORIZONTAL
         meta.gravity = Gravity.CENTER_VERTICAL
+        val whenText = if (t.repeat == 0) dueLabel(t.due) else scheduleLabel(t) + "  ·  بعدی: " + dueLabel(t.due)
         meta.addView(
-            label(R.style.Text_BodySmall, dueLabel(t.due), if (overdue) p.onErrorContainer else p.onSurfaceVariant)
+            label(R.style.Text_BodySmall, whenText, if (overdue) p.onErrorContainer else p.onSurfaceVariant)
         )
         val tag = TextView(this)
         tag.setTextAppearance(R.style.Text_LabelSmall)
-        tag.text = (if (t.alarm) "آلارم" else "اعلان") + when (t.repeat) {
-            1 -> " · هر روز"
-            2 -> " · هر هفته"
-            else -> ""
-        }
+        tag.text = if (t.alarm) "آلارم" else "اعلان"
         tag.setTextColor(p.onSecondaryContainer)
         tag.background = roundBg(p.secondaryContainer, 8)
         tag.setPadding(dp(8), dp(1), dp(8), dp(1))
@@ -338,7 +328,7 @@ class TodoActivity : AppCompatActivity() {
             del.setOnClickListener {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("این یادآور حذف شود؟")
-                    .setMessage("«" + t.title + "»\n" + dueLabel(t.due))
+                    .setMessage("«" + t.title + "»\n" + scheduleLabel(t))
                     .setPositiveButton("حذف") { _, _ ->
                         TodoStore.delete(this, t.id)
                         dlg.dismiss()
@@ -365,8 +355,41 @@ class TodoActivity : AppCompatActivity() {
         else LocalDateTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0)
         var date: LocalDate = startZ.toLocalDate()
         var time: LocalTime = startZ.toLocalTime()
+        var repeat = t?.repeat ?: 0
+        var weekday = t?.weekday ?: weekdayIndex(date)
+        val todayJ = Jalali.g2j(date.year, date.monthValue, date.dayOfMonth)
+        var monthDay = t?.monthDay ?: todayJ[2]
 
+        // تکرار (اول انتخاب می‌شود چون بقیه‌ی فرم به آن بستگی دارد)
+        box.addView(label(R.style.Text_LabelLarge, "تکرار", p.onSurfaceVariant), lp(WRAP, WRAP, t = 16, b = 4))
+        val repGroup = ChipGroup(this)
+        repGroup.isSingleSelection = true
+        repGroup.isSelectionRequired = true
+        repGroup.chipSpacingHorizontal = dp(8)
+        val repChips = ArrayList<Chip>()
         val dateF = textField("تاریخ")
+        val timeF = textField("ساعت")
+        val weekBox = LinearLayout(this)
+        val monthBox = LinearLayout(this)
+        fun updateVis() {
+            dateF.til.visibility = if (repeat == 0) View.VISIBLE else View.GONE
+            weekBox.visibility = if (repeat == 2) View.VISIBLE else View.GONE
+            monthBox.visibility = if (repeat == 3) View.VISIBLE else View.GONE
+        }
+        for ((i, n) in listOf("یک‌بار", "هر روز", "هر هفته", "هر ماه").withIndex()) {
+            val c = filterChip(n)
+            c.id = View.generateViewId()
+            c.setOnClickListener {
+                repeat = i
+                updateVis()
+            }
+            repChips.add(c)
+            repGroup.addView(c)
+        }
+        repGroup.check(repChips[repeat.coerceIn(0, 3)].id)
+        box.addView(repGroup, lp(MATCH, WRAP))
+
+        // تاریخ (فقط برای یک‌بار) و ساعت
         dateF.et.isFocusable = false
         dateF.et.isClickable = true
         dateF.et.setText(Jalali.format(date))
@@ -381,7 +404,6 @@ class TodoActivity : AppCompatActivity() {
         dateF.et.setOnClickListener { pickDate() }
         dateF.til.setEndIconOnClickListener { pickDate() }
 
-        val timeF = textField("ساعت")
         timeF.et.isFocusable = false
         timeF.et.isClickable = true
         timeF.et.setText(toFa(String.format(Locale.US, "%02d:%02d", time.hour, time.minute)))
@@ -399,23 +421,57 @@ class TodoActivity : AppCompatActivity() {
         dtRow.addView(timeF.til, lp(0, WRAP, 1f, l = 6))
         box.addView(dtRow, lp(MATCH, WRAP, t = 12))
 
-        // تکرار
-        box.addView(label(R.style.Text_LabelLarge, "تکرار", p.onSurfaceVariant), lp(WRAP, WRAP, t = 16, b = 4))
-        var repeat = t?.repeat ?: 0
-        val repGroup = ChipGroup(this)
-        repGroup.isSingleSelection = true
-        repGroup.isSelectionRequired = true
-        repGroup.chipSpacingHorizontal = dp(8)
-        val repChips = ArrayList<Chip>()
-        for ((i, n) in listOf("یک‌بار", "هر روز", "هر هفته").withIndex()) {
+        // روز هفته (فقط برای هفتگی)
+        weekBox.orientation = LinearLayout.VERTICAL
+        weekBox.addView(label(R.style.Text_LabelLarge, "روز هفته", p.onSurfaceVariant), lp(WRAP, WRAP, t = 12, b = 4))
+        val wdGroup = ChipGroup(this)
+        wdGroup.isSingleSelection = true
+        wdGroup.isSelectionRequired = true
+        wdGroup.chipSpacingHorizontal = dp(8)
+        val wdChips = ArrayList<Chip>()
+        for ((i, n) in WEEKDAYS.withIndex()) {
             val c = filterChip(n)
             c.id = View.generateViewId()
-            c.setOnClickListener { repeat = i }
-            repChips.add(c)
-            repGroup.addView(c)
+            c.setOnClickListener { weekday = i }
+            wdChips.add(c)
+            wdGroup.addView(c)
         }
-        repGroup.check(repChips[repeat.coerceIn(0, 2)].id)
-        box.addView(repGroup, lp(MATCH, WRAP))
+        wdGroup.check(wdChips[weekday.coerceIn(0, 6)].id)
+        weekBox.addView(wdGroup, lp(MATCH, WRAP))
+        box.addView(weekBox, lp(MATCH, WRAP))
+
+        // روز ماه شمسی (فقط برای ماهانه)
+        monthBox.orientation = LinearLayout.VERTICAL
+        val mRow = LinearLayout(this)
+        mRow.orientation = LinearLayout.HORIZONTAL
+        mRow.gravity = Gravity.CENTER_VERTICAL
+        mRow.addView(label(R.style.Text_LabelLarge, "روز ماه (شمسی)", p.onSurfaceVariant), lp(0, WRAP, 1f))
+        val mNum = label(R.style.Text_TitleLarge, toFa("$monthDay"), p.onSurface)
+        mNum.gravity = Gravity.CENTER
+        val mMinus = iconButton(R.drawable.ic_remove, p.secondaryContainer, p.onSecondaryContainer, 44, "کم")
+        val mPlus = iconButton(R.drawable.ic_add, p.secondaryContainer, p.onSecondaryContainer, 44, "زیاد")
+        mMinus.setOnClickListener {
+            if (monthDay > 1) {
+                monthDay--
+                mNum.text = toFa("$monthDay")
+            }
+        }
+        mPlus.setOnClickListener {
+            if (monthDay < 31) {
+                monthDay++
+                mNum.text = toFa("$monthDay")
+            }
+        }
+        mRow.addView(mMinus)
+        mRow.addView(mNum, lp(dp(56), WRAP))
+        mRow.addView(mPlus)
+        monthBox.addView(mRow, lp(MATCH, WRAP, t = 12))
+        monthBox.addView(
+            label(R.style.Text_BodySmall, "اگر ماه کوتاه‌تر باشد (مثلا روز ۳۱ در ماه‌های ۳۰ روزه)، آخرین روز همان ماه حساب می‌شود.", p.onSurfaceVariant),
+            lp(MATCH, WRAP, t = 4)
+        )
+        box.addView(monthBox, lp(MATCH, WRAP))
+        updateVis()
 
         // نوع هشدار
         box.addView(label(R.style.Text_LabelLarge, "نوع هشدار", p.onSurfaceVariant), lp(WRAP, WRAP, t = 16, b = 4))
@@ -450,19 +506,27 @@ class TodoActivity : AppCompatActivity() {
                 err.show("بنویس چه کاری باید انجام شود")
                 return@setOnClickListener
             }
-            val due = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            if (repeat == 0 && due <= System.currentTimeMillis()) {
-                err.show("زمان یادآور باید در آینده باشد")
-                return@setOnClickListener
+            val now = System.currentTimeMillis()
+            val id = t?.id ?: UUID.randomUUID().toString()
+            val note = noteF.et.text.toString().trim()
+            val todo: Todo
+            if (repeat == 0) {
+                val due = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                if (due <= now) {
+                    err.show("زمان یادآور باید در آینده باشد")
+                    return@setOnClickListener
+                }
+                todo = Todo(id, title, note, due, 0, alarm, false)
+            } else {
+                // یادآور تکراری تاریخ ندارد؛ فقط ساعت (و روز هفته یا روز ماه) مهم است
+                val timeOnly = LocalDate.now().atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val base = Todo(id, title, note, timeOnly, repeat, alarm, false, weekday, monthDay)
+                todo = base.copy(due = TodoStore.nextRun(base, now))
             }
-            val finalDue = if (repeat != 0 && due <= System.currentTimeMillis())
-                TodoStore.nextDue(due, repeat, System.currentTimeMillis()) else due
-            TodoStore.upsert(
-                this,
-                Todo(t?.id ?: UUID.randomUUID().toString(), title, noteF.et.text.toString().trim(), finalDue, repeat, alarm, false)
-            )
+            TodoStore.upsert(this, todo)
             dlg.dismiss()
             refresh()
+            if (alarm) askAlarmScreenPermission(this, null)
         }
 
         val scroll = ScrollView(this)
