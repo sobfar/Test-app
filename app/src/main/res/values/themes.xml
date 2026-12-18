@@ -45,6 +45,9 @@
 
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:windowAnimationStyle">@style/Rz.WindowAnim</item>
+        <item name="bottomSheetDialogTheme">@style/Rz.BottomSheetDialog</item>
+        <item name="materialAlertDialogTheme">@style/Rz.Dialog</item>
         <item name="textAppearanceHeadlineLarge">@style/Text.HeadlineLarge</item>
         <item name="textAppearanceHeadlineMedium">@style/Text.HeadlineMedium</item>
         <item name="textAppearanceHeadlineSmall">@style/Text.HeadlineSmall</item>
@@ -64,58 +67,118 @@
         <item name="windowNoTitle">true</item>
     </style>
 
+    <style name="Text.Stat" parent="Text.HeadlineMedium" />
+
+    <style name="Rz.Shape.Sheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">24dp</item>
+        <item name="cornerSizeTopRight">24dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+    <style name="Rz.Shape.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+
+    <style name="Rz.BottomSheet" parent="Widget.Material3.BottomSheet">
+        <item name="shapeAppearanceOverlay">@style/Rz.Shape.Sheet</item>
+    </style>
+
+    <style name="Rz.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Rz.BottomSheet</item>
+    </style>
+
+    <style name="Rz.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="shapeAppearanceOverlay">@style/Rz.Shape.Dialog</item>
+    </style>
+
+    <style name="Rz.WindowAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/rz_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/rz_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/rz_pop_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/rz_pop_exit</item>
+    </style>
+
     <style name="Text.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">32sp</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
     </style>
     <style name="Text.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">28sp</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
     </style>
     <style name="Text.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">24sp</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
     </style>
     <style name="Text.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
     </style>
     <style name="Text.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
     </style>
     <style name="Text.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:textStyle">bold</item>
     </style>
     <style name="Text.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:letterSpacing">0</item>
     </style>
     <style name="Text.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
     </style>
     <style name="Text.BodySmall" parent="TextAppearance.Material3.BodySmall">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0</item>
     </style>
     <style name="Text.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
     </style>
     <style name="Text.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:textStyle">bold</item>
     </style>
     <style name="Text.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
         <item name="android:fontFamily">@font/vazirmatn</item>
         <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0</item>
     </style>
 </resources>
