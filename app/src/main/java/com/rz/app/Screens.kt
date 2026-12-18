@@ -45,10 +45,10 @@ private class Section(val ctx: android.content.Context, parent: LinearLayout, ti
     init {
         val p = ctx.pal()
         parent.addView(
-            ctx.label(R.style.Text_LabelLarge, title, p.primary),
+            ctx.label(R.style.Text_LabelLarge, title, p.onSurfaceVariant),
             ctx.lp(WRAP, WRAP, t = 24, b = 8, l = 4, r = 4)
         )
-        val card = ctx.card(p.surfaceContainerLow, 20)
+        val card = ctx.card(p.surfaceContainerLow, 12)
         inner = LinearLayout(ctx)
         inner.orientation = LinearLayout.VERTICAL
         card.addView(inner)
@@ -622,7 +622,7 @@ class CalendarActivity : AppCompatActivity() {
         nav.addView(yNext, lp(dp(40), dp(40), l = 4))
         box.addView(nav)
 
-        val gridCard = card(p.surfaceContainerLow, 20)
+        val gridCard = card(p.surfaceContainerLow, 12)
         gridBox = LinearLayout(this)
         gridBox.orientation = LinearLayout.VERTICAL
         gridBox.setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -732,37 +732,43 @@ class CalendarActivity : AppCompatActivity() {
                     val cnt = list?.size ?: 0
                     val isToday = (jy == tj[0] && jm == tj[1] && d == tj[2])
                     val selected = (selDay == d)
-                    val anyExpired = list?.any { daysLeft(it) < 0 } ?: false
-                    val tv = TextView(this)
-                    tv.setTextAppearance(R.style.Text_LabelLarge)
-                    tv.gravity = Gravity.CENTER
-                    tv.text = toFa("$d") + (if (cnt > 0) "\n" + toFa("$cnt") else "")
-                    val bg = GradientDrawable()
-                    bg.cornerRadius = dp(14).toFloat()
-                    var fg = p.onSurface
-                    when {
-                        selected -> {
-                            bg.setColor(p.primary)
-                            fg = p.onPrimary
+                    // سلول روز: عدد + نقطه‌های وضعیت (قرمز منقضی، کهربایی نزدیک، سبز سالم)
+                    val warn = Prefs.days(this)
+                    val kinds = (list ?: emptyList<Item>()).map {
+                        val dl = daysLeft(it)
+                        if (dl < 0) 2 else if (dl <= warn) 1 else 0
+                    }.distinct().sortedDescending()
+                    val cell = LinearLayout(this)
+                    cell.orientation = LinearLayout.VERTICAL
+                    cell.gravity = Gravity.CENTER
+                    val numColor = if (selected) p.onPrimary else p.onSurface
+                    val num = label(if (selected || isToday) R.style.Text_LabelLarge else R.style.Text_BodyMedium, toFa("$d"), numColor)
+                    num.gravity = Gravity.CENTER
+                    cell.addView(num)
+                    val dots = LinearLayout(this)
+                    dots.orientation = LinearLayout.HORIZONTAL
+                    dots.gravity = Gravity.CENTER
+                    for (k in kinds.take(3)) {
+                        val dot = View(this)
+                        val col = if (selected) p.onPrimary else when (k) {
+                            2 -> p.error
+                            1 -> p.warning
+                            else -> p.success
                         }
-                        cnt > 0 && anyExpired -> {
-                            bg.setColor(p.errorContainer)
-                            fg = p.onErrorContainer
-                        }
-                        cnt > 0 -> {
-                            bg.setColor(p.primaryContainer)
-                            fg = p.onPrimaryContainer
-                        }
-                        else -> bg.setColor(Color.TRANSPARENT)
+                        dot.background = roundBg(col, 3)
+                        dots.addView(dot, lp(dp(6), dp(6), l = 1, r = 1))
                     }
-                    if (isToday && !selected) bg.setStroke(dp(2), p.primary)
-                    tv.background = bg
-                    tv.setTextColor(fg)
-                    tv.setOnClickListener {
+                    cell.addView(dots, lp(WRAP, dp(6), t = 3))
+                    val bg = GradientDrawable()
+                    bg.cornerRadius = dp(12).toFloat()
+                    if (selected) bg.setColor(p.primary) else bg.setColor(Color.TRANSPARENT)
+                    if (isToday && !selected) bg.setStroke(dp(1), p.primary)
+                    cell.background = bg
+                    cell.setOnClickListener {
                         selDay = if (selDay == d) 0 else d
                         render()
                     }
-                    row.addView(tv, cellLp)
+                    row.addView(cell, cellLp)
                 } else {
                     row.addView(View(this), cellLp)
                 }
@@ -786,7 +792,7 @@ class CalendarActivity : AppCompatActivity() {
                 label(R.style.Text_LabelLarge, toFa("$k") + " " + MONTHS[jm - 1] + " " + toFa("$jy"), p.onSurfaceVariant),
                 lp(WRAP, WRAP, t = 16, b = 8, l = 4)
             )
-            val card = card(p.surfaceContainerLow, 16)
+            val card = card(p.surfaceContainerLow, 12)
             val inner = LinearLayout(this)
             inner.orientation = LinearLayout.VERTICAL
             for ((i, it) in byDay[k]!!.withIndex()) {
@@ -885,7 +891,7 @@ class BarcodesActivity : AppCompatActivity() {
         }
         val canEdit = Session.canEdit(this)
         for (reg in regs) {
-            val card = card(p.surfaceContainerLow, 16)
+            val card = card(p.surfaceContainerLow, 12)
             card.isClickable = canEdit
             card.isFocusable = canEdit
             val row = LinearLayout(this)

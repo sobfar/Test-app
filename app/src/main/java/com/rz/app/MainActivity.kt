@@ -32,6 +32,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -77,7 +78,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scanFab: ExtendedFloatingActionButton
     private lateinit var addFab: FloatingActionButton
     private lateinit var fabBox: LinearLayout
-    private val statCards = ArrayList<LinearLayout>()
+    private val statCards = ArrayList<MaterialCardView>()
     private val statNums = ArrayList<TextView>()
     private val mainChips = ArrayList<Chip>()
     private lateinit var subRow: LinearLayout
@@ -139,7 +140,7 @@ class MainActivity : AppCompatActivity() {
                 return HeaderHolder(tv)
             }
 
-            val card = ctx.card(p.surfaceContainerLow, 16)
+            val card = ctx.card(p.surfaceContainerLow, 12)
             val cardLp = RecyclerView.LayoutParams(MATCH, WRAP)
             cardLp.setMargins(0, ctx.dp(4), 0, ctx.dp(4))
             card.layoutParams = cardLp
@@ -227,22 +228,22 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- ساخت صفحه ----------
 
-    // قرص آماری داخل سربرگ (با لمس، فیلتر می‌شود)
-    private fun statPill(index: Int, caption: String): LinearLayout {
-        val white = Color.WHITE
+    // کارت آماری Material 3 (outlined)؛ با لمس، لیست فیلتر می‌شود
+    private fun statCardView(index: Int, caption: String, numColor: Int): MaterialCardView {
+        val p = pal()
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
-        box.gravity = Gravity.CENTER
-        box.setPadding(dp(8), dp(10), dp(8), dp(10))
-        val num = label(R.style.Text_TitleLarge, "۰", white)
-        val lab = label(R.style.Text_LabelMedium, caption, withAlpha(white, 0xE0))
-        box.addView(num)
-        box.addView(lab)
-        box.isClickable = true
-        box.isFocusable = true
-        statCards.add(box)
+        box.setPadding(dp(12), dp(12), dp(12), dp(12))
+        box.addView(label(R.style.Text_LabelMedium, caption, p.onSurfaceVariant))
+        val num = label(R.style.Text_Stat, "۰", numColor)
+        box.addView(num, lp(WRAP, WRAP, t = 2))
         statNums.add(num)
-        box.setOnClickListener {
+        val c = card(p.surfaceContainerLow, 12, p.outlineVariant)
+        c.addView(box)
+        c.isClickable = true
+        c.isFocusable = true
+        statCards.add(c)
+        c.setOnClickListener {
             statusFilter = when (index) {
                 0 -> 0
                 1 -> if (statusFilter == 1) 0 else 1
@@ -250,15 +251,13 @@ class MainActivity : AppCompatActivity() {
             }
             refresh()
         }
-        return box
+        return c
     }
 
-    private fun styleStat(box: LinearLayout, on: Boolean) {
-        val g = android.graphics.drawable.GradientDrawable()
-        g.cornerRadius = dp(16).toFloat()
-        g.setColor(withAlpha(Color.WHITE, if (on) 0x4D else 0x26))
-        if (on) g.setStroke(dp(2), Color.WHITE)
-        box.background = g
+    private fun styleStat(c: MaterialCardView, on: Boolean) {
+        val p = pal()
+        c.setStrokeColor(if (on) p.primary else p.outlineVariant)
+        c.strokeWidth = dp(if (on) 2 else 1)
     }
 
     private fun showMore(anchor: View) {
@@ -298,9 +297,10 @@ class MainActivity : AppCompatActivity() {
         val p = pal()
         groupByCat = Prefs.group(this)
 
-        // نوار وضعیت هم‌رنگ سربرگ
-        window.statusBarColor = clr(R.color.rz_hero_start)
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+        // نوار وضعیت هم‌رنگ پس‌زمینه
+        window.statusBarColor = p.surface
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
+            resources.getBoolean(R.bool.rz_light_bars)
 
         root = FrameLayout(this)
         root.layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -308,43 +308,41 @@ class MainActivity : AppCompatActivity() {
         val content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
 
-        // ----- سربرگ رنگی -----
-        val hero = LinearLayout(this)
-        hero.orientation = LinearLayout.VERTICAL
-        hero.background = heroBackground()
-        hero.setPadding(dp(20), dp(8), dp(20), dp(20))
+        // ----- سربرگ: عنوان، وضعیت همگام‌سازی، دکمه‌های استاندارد 48dp -----
+        val header = LinearLayout(this)
+        header.orientation = LinearLayout.VERTICAL
+        header.setPadding(dp(16), dp(8), dp(16), dp(4))
 
         val top = LinearLayout(this)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
         val titles = LinearLayout(this)
         titles.orientation = LinearLayout.VERTICAL
-        titles.addView(label(R.style.Text_TitleLarge, "Rz", Color.WHITE))
-        subTv = label(R.style.Text_BodySmall, "", withAlpha(Color.WHITE, 0xD0))
+        titles.addView(label(R.style.Text_TitleLarge, "Rz", p.onSurface))
+        subTv = label(R.style.Text_BodySmall, "", p.onSurfaceVariant)
         titles.addView(subTv)
         top.addView(titles, lp(0, WRAP, 1f))
-        val glass = withAlpha(Color.WHITE, 0x33)
-        val calBtn = iconButton(R.drawable.ic_calendar, glass, Color.WHITE, 44, "تقویم")
-        calBtn.setOnClickListener { startActivity(Intent(this, CalendarActivity::class.java)) }
-        val todoBtn = iconButton(R.drawable.ic_checklist, glass, Color.WHITE, 44, "یادآورها")
+        val todoBtn = iconButton(R.drawable.ic_checklist, Color.TRANSPARENT, p.onSurfaceVariant, 48, "یادآورها")
         todoBtn.setOnClickListener { startActivity(Intent(this, TodoActivity::class.java)) }
-        val moreBtn = iconButton(R.drawable.ic_more_vert, glass, Color.WHITE, 44, "بیشتر")
+        val calBtn = iconButton(R.drawable.ic_calendar, Color.TRANSPARENT, p.onSurfaceVariant, 48, "تقویم")
+        calBtn.setOnClickListener { startActivity(Intent(this, CalendarActivity::class.java)) }
+        val moreBtn = iconButton(R.drawable.ic_more_vert, Color.TRANSPARENT, p.onSurfaceVariant, 48, "بیشتر")
         moreBtn.setOnClickListener { showMore(moreBtn) }
-        top.addView(todoBtn, lp(dp(44), dp(44), l = 8))
-        top.addView(calBtn, lp(dp(44), dp(44), l = 8))
-        top.addView(moreBtn, lp(dp(44), dp(44), l = 8))
-        hero.addView(top, lp(MATCH, WRAP))
+        top.addView(todoBtn, lp(dp(48), dp(48)))
+        top.addView(calBtn, lp(dp(48), dp(48)))
+        top.addView(moreBtn, lp(dp(48), dp(48)))
+        header.addView(top, lp(MATCH, WRAP))
 
-        heroText = label(R.style.Text_HeadlineSmall, "", Color.WHITE)
-        hero.addView(heroText, lp(MATCH, WRAP, t = 12, b = 14))
-
+        // خلاصه‌ی یک‌خطی و کارت‌های آماری
+        heroText = label(R.style.Text_BodyMedium, "", p.onSurfaceVariant)
+        header.addView(heroText, lp(MATCH, WRAP, t = 2, b = 12, r = 0))
         val stats = LinearLayout(this)
         stats.orientation = LinearLayout.HORIZONTAL
-        stats.addView(statPill(0, "کل کالاها"), lp(0, WRAP, 1f, r = 4))
-        stats.addView(statPill(1, "نزدیک انقضا"), lp(0, WRAP, 1f, l = 4, r = 4))
-        stats.addView(statPill(2, "منقضی"), lp(0, WRAP, 1f, l = 4))
-        hero.addView(stats, lp(MATCH, WRAP))
-        content.addView(hero, lp(MATCH, WRAP))
+        stats.addView(statCardView(0, "کل کالاها", p.onSurface), lp(0, WRAP, 1f, r = 4, l = 0))
+        stats.addView(statCardView(1, "نزدیک انقضا", p.warning), lp(0, WRAP, 1f, l = 4, r = 4))
+        stats.addView(statCardView(2, "منقضی", p.error), lp(0, WRAP, 1f, l = 4))
+        header.addView(stats, lp(MATCH, WRAP))
+        content.addView(header, lp(MATCH, WRAP))
 
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
@@ -462,12 +460,12 @@ class MainActivity : AppCompatActivity() {
         emptyBox.setPadding(dp(32), 0, dp(32), dp(80))
         val eIcon = ImageView(this)
         eIcon.setImageResource(R.drawable.ic_barcode)
-        eIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.outline)
+        eIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.onSurfaceVariant)
         emptyTitle = label(R.style.Text_TitleMedium, "", p.onSurface)
         emptyTitle.gravity = Gravity.CENTER
         emptyHint = label(R.style.Text_BodyMedium, "", p.onSurfaceVariant)
         emptyHint.gravity = Gravity.CENTER
-        emptyBox.addView(eIcon, lp(dp(56), dp(56)))
+        emptyBox.addView(eIcon, lp(dp(40), dp(40)))
         emptyBox.addView(emptyTitle, lp(WRAP, WRAP, t = 12))
         emptyBox.addView(emptyHint, lp(WRAP, WRAP, t = 4))
 
@@ -482,12 +480,17 @@ class MainActivity : AppCompatActivity() {
         addFab = FloatingActionButton(this)
         addFab.setImageResource(R.drawable.ic_add)
         addFab.size = FloatingActionButton.SIZE_MINI
+        addFab.backgroundTintList = android.content.res.ColorStateList.valueOf(p.secondaryContainer)
+        addFab.imageTintList = android.content.res.ColorStateList.valueOf(p.onSecondaryContainer)
         addFab.contentDescription = "افزودن دستی"
         addFab.setOnClickListener { showItemDialog("", null, false) }
 
         scanFab = ExtendedFloatingActionButton(this)
         scanFab.text = "اسکن بارکد"
         scanFab.icon = ContextCompat.getDrawable(this, R.drawable.ic_camera)
+        scanFab.backgroundTintList = android.content.res.ColorStateList.valueOf(p.primary)
+        scanFab.setTextColor(p.onPrimary)
+        scanFab.iconTint = android.content.res.ColorStateList.valueOf(p.onPrimary)
         scanFab.setOnClickListener { scanLauncher.launch(Intent(this, ScanActivity::class.java)) }
 
         fabBox = LinearLayout(this)
@@ -658,8 +661,20 @@ class MainActivity : AppCompatActivity() {
         } else {
             rows.addAll(shown)
         }
+        // به‌روزرسانی با انیمیشن ظریفِ اضافه/حذف/جابه‌جایی (به‌جای بازسازی کل لیست)
+        val oldRows = adapter.rows
         adapter.rows = rows
-        adapter.notifyDataSetChanged()
+        DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldRows.size
+            override fun getNewListSize(): Int = rows.size
+            override fun areItemsTheSame(o: Int, n: Int): Boolean {
+                val a = oldRows[o]
+                val b = rows[n]
+                return if (a is Item && b is Item) a.id == b.id else a == b
+            }
+
+            override fun areContentsTheSame(o: Int, n: Int): Boolean = oldRows[o] == rows[n]
+        }).dispatchUpdatesTo(adapter)
 
         // کارت‌های خلاصه
         var expired = 0

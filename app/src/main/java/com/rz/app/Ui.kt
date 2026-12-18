@@ -53,6 +53,9 @@ class Pal(private val c: Context) {
     val onErrorContainer: Int get() = c.clr(R.color.rz_on_error_container)
     val warnContainer: Int get() = c.clr(R.color.rz_warn_container)
     val onWarnContainer: Int get() = c.clr(R.color.rz_on_warn_container)
+    val warning: Int get() = c.clr(R.color.rz_warn)
+    val success: Int get() = c.clr(R.color.rz_ok)
+    val info: Int get() = c.clr(R.color.rz_info)
     val okContainer: Int get() = c.clr(R.color.rz_ok_container)
     val onOkContainer: Int get() = c.clr(R.color.rz_on_ok_container)
 }
@@ -139,15 +142,17 @@ fun Context.iconButton(iconRes: Int, bg: Int, tint: Int, sizeDp: Int = 40, desc:
 
 // ---------- کارت، چیپ، فیلد متنی ----------
 
-fun Context.card(bg: Int, radiusDp: Int = 16, strokeColor: Int? = null, strokeDp: Int = 1): MaterialCardView {
+fun Context.card(bg: Int, radiusDp: Int = 12, strokeColor: Int? = null, strokeDp: Int = 1): MaterialCardView {
+    // کارت استاندارد (outlined در Material 3): رنگ سطح + حاشیه‌ی ظریف، بدون سایه
+    val stroke = strokeColor ?: if (bg == pal().surfaceContainerLow) pal().outlineVariant else null
     val c = MaterialCardView(this)
     c.setCardBackgroundColor(bg)
     c.radius = dp(radiusDp).toFloat()
     c.cardElevation = 0f
     c.maxCardElevation = 0f
     c.useCompatPadding = false
-    if (strokeColor != null) {
-        c.setStrokeColor(strokeColor)
+    if (stroke != null) {
+        c.setStrokeColor(stroke)
         c.strokeWidth = dp(strokeDp)
     } else {
         c.strokeWidth = 0
@@ -265,54 +270,19 @@ class ErrorBanner(ctx: Context) {
     }
 }
 
-// ---------- رنگ دسته‌ها و گرادیانت ----------
+// ---------- دسته‌ها: برچسب و چیپ خنثی (بدون رنگ‌های متعدد) ----------
 
-val CAT_BG = intArrayOf(R.color.rz_cat0_bg, R.color.rz_cat1_bg, R.color.rz_cat2_bg, R.color.rz_cat3_bg, R.color.rz_cat4_bg, R.color.rz_cat5_bg, R.color.rz_cat6_bg, R.color.rz_cat7_bg, R.color.rz_cat8_bg, R.color.rz_cat9_bg, R.color.rz_cat10_bg, R.color.rz_cat11_bg)
-val CAT_FG = intArrayOf(R.color.rz_cat0_fg, R.color.rz_cat1_fg, R.color.rz_cat2_fg, R.color.rz_cat3_fg, R.color.rz_cat4_fg, R.color.rz_cat5_fg, R.color.rz_cat6_fg, R.color.rz_cat7_fg, R.color.rz_cat8_fg, R.color.rz_cat9_fg, R.color.rz_cat10_fg, R.color.rz_cat11_fg)
-val CAT_ACCENT = intArrayOf(R.color.rz_cat0_accent, R.color.rz_cat1_accent, R.color.rz_cat2_accent, R.color.rz_cat3_accent, R.color.rz_cat4_accent, R.color.rz_cat5_accent, R.color.rz_cat6_accent, R.color.rz_cat7_accent, R.color.rz_cat8_accent, R.color.rz_cat9_accent, R.color.rz_cat10_accent, R.color.rz_cat11_accent)
-
-// برچسب کوچک رنگی دسته (مسیر کامل مثل «یخچال › لبنیات»)
+// برچسب کوچک خنثی (مسیر کامل مثل «یخچال › لبنیات»)
 fun Context.catTag(path: String): TextView {
-    val i = catColorIndex(path)
+    val p = pal()
     val t = TextView(this)
     t.setTextAppearance(R.style.Text_LabelSmall)
     t.text = catLabel(path)
-    t.setTextColor(clr(CAT_FG[i]))
-    t.background = roundBg(clr(CAT_BG[i]), 8)
-    t.setPadding(dp(8), dp(1), dp(8), dp(1))
+    t.setTextColor(p.onSurfaceVariant)
+    t.background = roundBg(p.surfaceContainerHigh, 6)
+    t.setPadding(dp(8), dp(2), dp(8), dp(2))
     return t
 }
 
-// چیپ دسته با رنگ مخصوص خودش
-fun Context.catChip(index: Int, label: String): Chip {
-    val p = pal()
-    val c = Chip(this)
-    val acc = clr(CAT_ACCENT[index])
-    c.text = label
-    c.isCheckable = true
-    c.isCheckedIconVisible = false
-    c.chipBackgroundColor = checkedStates(clr(CAT_BG[index]), Color.TRANSPARENT)
-    c.setTextColor(checkedStates(clr(CAT_FG[index]), p.onSurfaceVariant))
-    c.chipStrokeColor = checkedStates(acc, p.outlineVariant)
-    c.chipStrokeWidth = dp(1).toFloat()
-    val dot = GradientDrawable()
-    dot.shape = GradientDrawable.OVAL
-    dot.setColor(acc)
-    dot.setSize(dp(10), dp(10))
-    c.chipIcon = dot
-    c.isChipIconVisible = true
-    c.chipIconTint = ColorStateList.valueOf(acc)
-    c.chipIconSize = dp(10).toFloat()
-    return c
-}
-
-// پس‌زمینه‌ی گرادیانتی سربرگ صفحه‌ی اصلی (گوشه‌های پایین گرد)
-fun Context.heroBackground(): GradientDrawable {
-    val g = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(clr(R.color.rz_hero_start), clr(R.color.rz_hero_end))
-    )
-    val r = dp(28).toFloat()
-    g.cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
-    return g
-}
+// چیپ دسته: همان چیپ استاندارد Material 3 (index فقط برای سازگاری با کدهای قبلی است)
+fun Context.catChip(index: Int, label: String): Chip = filterChip(label)

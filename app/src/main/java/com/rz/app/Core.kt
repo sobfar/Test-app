@@ -82,7 +82,7 @@ object Prefs {
     fun continuous(c: Context) = sp(c).getBoolean("continuous", true)
     fun group(c: Context) = sp(c).getBoolean("group", false)
     fun setGroup(c: Context, v: Boolean) = sp(c).edit().putBoolean("group", v).apply()
-    fun theme(c: Context) = sp(c).getInt("theme", 0)
+    fun theme(c: Context) = sp(c).getInt("theme", 2)
     fun setTheme(c: Context, v: Int) = sp(c).edit().putInt("theme", v).apply()
 
     // آلارم برای کالاهای خیلی نزدیک به انقضا

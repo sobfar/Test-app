@@ -203,7 +203,7 @@ object Alerts {
         ensureChannels(c)
         val b = Notification.Builder(c, CH_NOTIFY)
             .setSmallIcon(R.drawable.ic_notif)
-            .setColor(0xFF00917A.toInt())
+            .setColor(0xFF20C6A5.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp(c))
@@ -227,7 +227,7 @@ object Alerts {
         )
         val b = Notification.Builder(c, CH_ALARM)
             .setSmallIcon(R.drawable.ic_notif)
-            .setColor(0xFFBA1A1A.toInt())
+            .setColor(0xFFF06B70.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(big ?: text))
@@ -351,7 +351,8 @@ class AlarmActivity : AppCompatActivity() {
             )
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.statusBarColor = clr(R.color.rz_hero_start)
+        val p = pal()
+        window.statusBarColor = p.surface
 
         val title = intent.getStringExtra("title") ?: "آلارم"
         val text = intent.getStringExtra("text") ?: ""
@@ -359,54 +360,40 @@ class AlarmActivity : AppCompatActivity() {
         val kind = intent.getStringExtra("kind") ?: ""
         val ref = intent.getStringExtra("ref") ?: ""
 
-        val bg = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(clr(R.color.rz_hero_start), clr(R.color.rz_hero_end))
-        )
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        root.background = bg
-        root.gravity = Gravity.CENTER_HORIZONTAL
-        root.setPadding(dp(24), dp(48), dp(24), dp(32))
+        root.setBackgroundColor(p.surface)
+        root.setPadding(dp(24), dp(56), dp(24), dp(32))
 
-        val circle = android.widget.FrameLayout(this)
-        circle.background = roundBg(withAlpha(Color.WHITE, 0x33), 56)
         val bell = ImageView(this)
         bell.setImageResource(R.drawable.ic_bell)
-        bell.imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-        circle.addView(bell, android.widget.FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
-        root.addView(circle, lp(dp(112), dp(112)))
+        bell.imageTintList = android.content.res.ColorStateList.valueOf(p.onSurfaceVariant)
+        root.addView(bell, lp(dp(32), dp(32)))
 
-        val t = label(R.style.Text_HeadlineSmall, title, Color.WHITE)
-        t.gravity = Gravity.CENTER
-        root.addView(t, lp(MATCH, WRAP, t = 24))
+        val t = label(R.style.Text_HeadlineSmall, title, p.onSurface)
+        root.addView(t, lp(MATCH, WRAP, t = 16))
 
-        val tv = label(R.style.Text_BodyLarge, text, withAlpha(Color.WHITE, 0xEE))
-        tv.gravity = Gravity.CENTER
+        val tv = label(R.style.Text_BodyLarge, text, p.onSurfaceVariant)
         val sv = ScrollView(this)
         sv.addView(tv)
-        root.addView(sv, lp(MATCH, 0, 1f, t = 16, b = 16))
+        root.addView(sv, lp(MATCH, 0, 1f, t = 12, b = 16))
 
         val stop = filledButton("خاموش کردن")
-        stop.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-        stop.setTextColor(clr(R.color.rz_hero_start))
         stop.setOnClickListener {
             Alerts.stop(this, nid)
             finish()
         }
-        root.addView(stop, lp(MATCH, dp(60)))
+        root.addView(stop, lp(MATCH, dp(56)))
 
-        val snooze = filledButton("۱۰ دقیقه بعد")
-        snooze.backgroundTintList = android.content.res.ColorStateList.valueOf(withAlpha(Color.WHITE, 0x33))
-        snooze.setTextColor(Color.WHITE)
+        val snooze = tonalButton("۱۰ دقیقه بعد")
         snooze.setOnClickListener {
             Alerts.snooze(this, nid, kind, ref)
             finish()
         }
-        root.addView(snooze, lp(MATCH, dp(52), t = 12))
+        root.addView(snooze, lp(MATCH, dp(52), t = 8))
 
-        val open = textButton("باز کردن برنامه", 0, Color.WHITE)
+        val open = textButton("باز کردن برنامه")
         open.setOnClickListener {
             Alerts.stop(this, nid)
             val dest = if (kind == "todo") TodoActivity::class.java else MainActivity::class.java

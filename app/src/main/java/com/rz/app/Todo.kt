@@ -265,7 +265,7 @@ class TodoActivity : AppCompatActivity() {
         val p = pal()
         val now = System.currentTimeMillis()
         val overdue = !t.done && t.due < now && t.repeat == 0
-        val card = card(if (overdue) p.errorContainer else p.surfaceContainerLow, 16)
+        val card = card(p.surfaceContainerLow, 12)
         card.isClickable = true
         card.isFocusable = true
         val row = LinearLayout(this)
@@ -286,7 +286,7 @@ class TodoActivity : AppCompatActivity() {
 
         val tb = LinearLayout(this)
         tb.orientation = LinearLayout.VERTICAL
-        val title = label(R.style.Text_TitleMedium, t.title, if (overdue) p.onErrorContainer else p.onSurface)
+        val title = label(R.style.Text_TitleMedium, t.title, p.onSurface)
         if (t.done) title.paintFlags = title.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         tb.addView(title)
         val meta = LinearLayout(this)
@@ -294,7 +294,7 @@ class TodoActivity : AppCompatActivity() {
         meta.gravity = Gravity.CENTER_VERTICAL
         val whenText = if (t.repeat == 0) dueLabel(t.due) else scheduleLabel(t) + "  ·  بعدی: " + dueLabel(t.due)
         meta.addView(
-            label(R.style.Text_BodySmall, whenText, if (overdue) p.onErrorContainer else p.onSurfaceVariant)
+            label(R.style.Text_BodySmall, whenText, if (overdue) p.error else p.onSurfaceVariant)
         )
         val tag = TextView(this)
         tag.setTextAppearance(R.style.Text_LabelSmall)
@@ -303,6 +303,15 @@ class TodoActivity : AppCompatActivity() {
         tag.background = roundBg(p.secondaryContainer, 8)
         tag.setPadding(dp(8), dp(1), dp(8), dp(1))
         meta.addView(tag, lp(WRAP, WRAP, l = 8))
+        if (overdue) {
+            val late = TextView(this)
+            late.setTextAppearance(R.style.Text_LabelSmall)
+            late.text = "عقب‌افتاده"
+            late.setTextColor(p.onErrorContainer)
+            late.background = roundBg(p.errorContainer, 8)
+            late.setPadding(dp(8), dp(1), dp(8), dp(1))
+            meta.addView(late, lp(WRAP, WRAP, l = 6))
+        }
         tb.addView(meta, lp(WRAP, WRAP, t = 4))
         if (t.note.isNotBlank()) tb.addView(label(R.style.Text_BodySmall, t.note, p.onSurfaceVariant), lp(WRAP, WRAP, t = 4))
         row.addView(tb, lp(0, WRAP, 1f))

@@ -51,23 +51,16 @@ class LoginActivity : AppCompatActivity() {
         box.gravity = Gravity.CENTER_HORIZONTAL
         box.setPadding(dp(24), dp(32), dp(24), dp(24))
 
-        // نشان برنامه
-        val mark = FrameLayout(this)
-        mark.background = roundBg(p.primaryContainer, 22)
-        val markIcon = ImageView(this)
-        markIcon.setImageResource(R.drawable.ic_barcode)
-        markIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.onPrimaryContainer)
-        mark.addView(markIcon, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
-        box.addView(mark, lp(dp(80), dp(80)))
-        val name = label(R.style.Text_HeadlineSmall, "Rz", p.onSurface)
+        // عنوان برنامه
+        val name = label(R.style.Text_HeadlineMedium, "Rz", p.onSurface)
         name.gravity = Gravity.CENTER
-        box.addView(name, lp(WRAP, WRAP, t = 16))
+        box.addView(name, lp(WRAP, WRAP, t = 8))
         val tag = label(R.style.Text_BodyMedium, "مدیریت تاریخ انقضا و انبار", p.onSurfaceVariant)
         tag.gravity = Gravity.CENTER
         box.addView(tag, lp(WRAP, WRAP, t = 4, b = 24))
 
         // کارت ورود
-        val card = card(p.surfaceContainerLow, 24)
+        val card = card(p.surfaceContainerLow, 12)
         val inner = LinearLayout(this)
         inner.orientation = LinearLayout.VERTICAL
         inner.setPadding(dp(20), dp(20), dp(20), dp(20))
@@ -315,7 +308,7 @@ class UsersActivity : AppCompatActivity() {
         val p = pal()
         listBox.removeAllViews()
         for (u in users) {
-            val card = card(p.surfaceContainerLow, 16)
+            val card = card(p.surfaceContainerLow, 12)
             card.isClickable = true
             card.isFocusable = true
             val row = LinearLayout(this)
