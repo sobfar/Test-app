@@ -38,6 +38,7 @@ import java.util.Locale
 
 // ---------- ساختن بخش‌های صفحه‌ی تنظیمات ----------
 
+// بخش تنظیمات: عنوان + ردیف‌های تمام‌عرض با خط جداکننده (فهرست تخت مثل تنظیمات استاندارد اندروید)
 private class Section(val ctx: android.content.Context, parent: LinearLayout, title: String) {
     val inner: LinearLayout
     private var count = 0
@@ -46,13 +47,14 @@ private class Section(val ctx: android.content.Context, parent: LinearLayout, ti
         val p = ctx.pal()
         parent.addView(
             ctx.label(R.style.Text_LabelLarge, title, p.onSurfaceVariant),
-            ctx.lp(WRAP, WRAP, t = 24, b = 8, l = 4, r = 4)
+            ctx.lp(WRAP, WRAP, t = 24, b = 8, l = 16, r = 16)
         )
-        val card = ctx.card(p.surfaceContainerLow, 12)
         inner = LinearLayout(ctx)
         inner.orientation = LinearLayout.VERTICAL
-        card.addView(inner)
-        parent.addView(card, ctx.lp(MATCH, WRAP))
+        inner.setBackgroundColor(p.surfaceContainerLow)
+        parent.addView(ctx.divider(), ctx.lp(MATCH, 1))
+        parent.addView(inner, ctx.lp(MATCH, WRAP))
+        parent.addView(ctx.divider(), ctx.lp(MATCH, 1))
     }
 
     fun add(v: View) {
@@ -233,7 +235,6 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         rtl()
         title = "تنظیمات"
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
         val p = pal()
 
         times.addAll(Prefs.times(this))
@@ -244,7 +245,7 @@ class SettingsActivity : AppCompatActivity() {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        box.setPadding(dp(16), dp(0), dp(16), dp(32))
+        box.setPadding(0, 0, 0, dp(32))
 
         // ----- حساب -----
         val acct = Section(this, box, "حساب و همگام‌سازی")
@@ -327,10 +328,13 @@ class SettingsActivity : AppCompatActivity() {
         look.add(themeRow)
 
         // ----- اسکن -----
-        val scan = Section(this, box, "اسکن")
+        val scan = Section(this, box, "بارکد")
         val cont = switchRow(this, "اسکن پشت‌سرهم", "بعد از ذخیره‌ی هر کالا، دوربین دوباره باز شود", Prefs.continuous(this)) { persist() }
         contSw = cont.second
         scan.add(cont.first)
+        scan.add(actionRow(this, "بارکدها و اسم‌ها", "مشاهده و ویرایش بارکدهای ثبت‌شده", R.drawable.ic_barcode) {
+            startActivity(Intent(this, BarcodesActivity::class.java))
+        })
 
         // ----- اعلان و آلارم -----
         val notif = Section(this, box, "اعلان و آلارم")
@@ -521,9 +525,6 @@ class SettingsActivity : AppCompatActivity() {
 
         // ----- داده‌ها -----
         val data = Section(this, box, "داده‌ها")
-        data.add(actionRow(this, "بارکدها و اسم‌ها", "مشاهده و ویرایش بارکدهای ثبت‌شده", R.drawable.ic_barcode) {
-            startActivity(Intent(this, BarcodesActivity::class.java))
-        })
         data.add(actionRow(this, "ذخیره‌ی پشتیبان", "خروجی فایل. اطلاعات فقط روی همین گوشی است؛ فایل را جای امنی نگه دار.", R.drawable.ic_backup, guard = true) {
             exportLauncher.launch("rz-backup-" + LocalDate.now() + ".json")
         })
@@ -535,7 +536,7 @@ class SettingsActivity : AppCompatActivity() {
         val scroll = ScrollView(this)
         scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
         scroll.addView(box)
-        setContentView(scroll)
+        setContentView(withBottomNav(3, scroll))
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -559,7 +560,6 @@ class CalendarActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         rtl()
         title = "تقویم انقضا"
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
         val p = pal()
 
         val t = LocalDate.now()
@@ -636,7 +636,7 @@ class CalendarActivity : AppCompatActivity() {
         val scroll = ScrollView(this)
         scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
         scroll.addView(box)
-        setContentView(scroll)
+        setContentView(withBottomNav(2, scroll))
     }
 
     override fun onResume() {

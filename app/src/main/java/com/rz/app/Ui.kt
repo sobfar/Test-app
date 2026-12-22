@@ -1,6 +1,7 @@
 package com.rz.app
 
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -15,9 +16,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
+import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 
@@ -286,3 +289,67 @@ fun Context.catTag(path: String): TextView {
 
 // چیپ دسته: همان چیپ استاندارد Material 3 (index فقط برای سازگاری با کدهای قبلی است)
 fun Context.catChip(index: Int, label: String): Chip = filterChip(label)
+
+// ---------- ناوبری پایین (تب‌های اصلی) ----------
+// 0 انبار، 1 یادآورها، 2 تقویم، 3 تنظیمات
+fun AppCompatActivity.withBottomNav(selected: Int, content: View): View {
+    val root = LinearLayout(this)
+    root.orientation = LinearLayout.VERTICAL
+    root.layoutDirection = View.LAYOUT_DIRECTION_RTL
+    root.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
+    val nav = BottomNavigationView(this)
+    nav.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
+    nav.menu.add(0, 0, 0, "انبار").setIcon(R.drawable.ic_home)
+    nav.menu.add(0, 1, 1, "یادآورها").setIcon(R.drawable.ic_checklist)
+    nav.menu.add(0, 2, 2, "تقویم").setIcon(R.drawable.ic_calendar)
+    nav.menu.add(0, 3, 3, "تنظیمات").setIcon(R.drawable.ic_settings)
+    nav.selectedItemId = selected
+    nav.setOnItemSelectedListener { item ->
+        openTab(this, item.itemId, selected)
+        true
+    }
+    root.addView(nav, LinearLayout.LayoutParams(MATCH, WRAP))
+    return root
+}
+
+fun openTab(a: AppCompatActivity, tab: Int, current: Int) {
+    if (tab == current) return
+    val target = when (tab) {
+        0 -> MainActivity::class.java
+        1 -> TodoActivity::class.java
+        2 -> CalendarActivity::class.java
+        else -> SettingsActivity::class.java
+    }
+    val i = Intent(a, target)
+    if (tab == 0) i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    else i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+    a.startActivity(i)
+    if (current != 0) a.finish()
+}
+
+// ردیف لیست استاندارد: آیکون، عنوان و توضیح (برای شیت‌ها و فهرست‌ها)
+fun Context.listRow(iconRes: Int, title: String, sub: String?, onClick: () -> Unit): LinearLayout {
+    val p = pal()
+    val r = LinearLayout(this)
+    r.orientation = LinearLayout.HORIZONTAL
+    r.gravity = Gravity.CENTER_VERTICAL
+    r.layoutDirection = View.LAYOUT_DIRECTION_RTL
+    r.setPadding(dp(16), dp(12), dp(16), dp(12))
+    r.minimumHeight = dp(56)
+    val icon = ImageView(this)
+    icon.setImageResource(iconRes)
+    icon.imageTintList = ColorStateList.valueOf(p.onSurfaceVariant)
+    r.addView(icon, lp(dp(24), dp(24), l = 0, r = 16))
+    val tb = LinearLayout(this)
+    tb.orientation = LinearLayout.VERTICAL
+    tb.addView(label(R.style.Text_BodyLarge, title, p.onSurface))
+    if (sub != null) tb.addView(label(R.style.Text_BodySmall, sub, p.onSurfaceVariant), lp(WRAP, WRAP, t = 2))
+    r.addView(tb, lp(0, WRAP, 1f))
+    r.isClickable = true
+    r.isFocusable = true
+    val ta = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+    r.foreground = ta.getDrawable(0)
+    ta.recycle()
+    r.setOnClickListener { onClick() }
+    return r
+}

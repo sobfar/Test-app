@@ -54,7 +54,7 @@ fun buildWidgetViews(c: Context): RemoteViews {
         v.setViewVisibility(lineIds[0], View.VISIBLE)
     } else if (soon.isEmpty()) {
         v.setTextViewText(lineIds[0], "✓ هیچ کالایی نزدیک انقضا نیست")
-        v.setTextColor(lineIds[0], Color.parseColor("#42C98A"))
+        v.setTextColor(lineIds[0], Color.parseColor("#21865B"))
         v.setViewVisibility(lineIds[0], View.VISIBLE)
     } else {
         for (i in 0 until minOf(lineIds.size, soon.size)) {
@@ -64,7 +64,7 @@ fun buildWidgetViews(c: Context): RemoteViews {
             v.setTextViewText(lineIds[i], "• " + item.name + qty + " — " + statusText(d))
             v.setTextColor(
                 lineIds[i],
-                Color.parseColor(if (d <= 0) "#F06B70" else "#F0B44D")
+                Color.parseColor(if (d <= 0) "#D94B50" else "#D99527")
             )
             v.setViewVisibility(lineIds[i], View.VISIBLE)
         }

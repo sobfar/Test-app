@@ -25,6 +25,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputLayout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,7 +50,7 @@ object TodoStore {
                 Todo(
                     o.getString("id"), o.getString("t"), o.optString("n", ""), o.getLong("d"),
                     o.optInt("r", 0), o.optBoolean("a", false), o.optBoolean("x", false),
-                    o.optInt("w", 0), o.optInt("m", 1)
+                    o.optInt("w", 0), o.optInt("m", 1), o.optBoolean("e", true)
                 )
             )
         }
@@ -62,7 +63,7 @@ object TodoStore {
             a.put(
                 JSONObject().put("id", t.id).put("t", t.title).put("n", t.note).put("d", t.due)
                     .put("r", t.repeat).put("a", t.alarm).put("x", t.done)
-                    .put("w", t.weekday).put("m", t.monthDay)
+                    .put("w", t.weekday).put("m", t.monthDay).put("e", t.active)
             )
         }
         sp(c).edit().putString("list", a.toString()).apply()
@@ -75,7 +76,7 @@ object TodoStore {
         val i = l.indexOfFirst { it.id == t.id }
         if (i >= 0) l[i] = t else l.add(t)
         saveAll(c, l)
-        if (t.done) Alerts.cancelTodo(c, t.id) else Alerts.scheduleTodo(c, t)
+        if (t.done || !t.active) Alerts.cancelTodo(c, t.id) else Alerts.scheduleTodo(c, t)
     }
 
     fun delete(c: Context, id: String) {
@@ -170,7 +171,6 @@ class TodoActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         rtl()
         title = "یادآورها"
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
         val p = pal()
 
         val frame = FrameLayout(this)
@@ -197,7 +197,7 @@ class TodoActivity : AppCompatActivity() {
         val fl = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
         fl.setMargins(dp(16), dp(16), dp(16), dp(20))
         frame.addView(fab, fl)
-        setContentView(frame)
+        setContentView(withBottomNav(1, frame))
     }
 
     override fun onResume() {
@@ -298,7 +298,7 @@ class TodoActivity : AppCompatActivity() {
         )
         val tag = TextView(this)
         tag.setTextAppearance(R.style.Text_LabelSmall)
-        tag.text = if (t.alarm) "آلارم" else "اعلان"
+        tag.text = (if (t.alarm) "آلارم" else "اعلان") + (if (!t.active && !t.done) " · غیرفعال" else "")
         tag.setTextColor(p.onSecondaryContainer)
         tag.background = roundBg(p.secondaryContainer, 8)
         tag.setPadding(dp(8), dp(1), dp(8), dp(1))
@@ -315,6 +315,19 @@ class TodoActivity : AppCompatActivity() {
         tb.addView(meta, lp(WRAP, WRAP, t = 4))
         if (t.note.isNotBlank()) tb.addView(label(R.style.Text_BodySmall, t.note, p.onSurfaceVariant), lp(WRAP, WRAP, t = 4))
         row.addView(tb, lp(0, WRAP, 1f))
+        if (!t.done) {
+            val sw = MaterialSwitch(this)
+            sw.isChecked = t.active
+            sw.contentDescription = "فعال یا غیرفعال کردن یادآور"
+            sw.setOnCheckedChangeListener { _, on ->
+                val now = System.currentTimeMillis()
+                val due = if (on && t.repeat != 0) TodoStore.nextRun(t, now) else t.due
+                TodoStore.upsert(this, t.copy(active = on, due = due))
+                refresh()
+            }
+            row.addView(sw)
+            if (!t.active) card.alpha = 0.6f
+        }
         card.addView(row)
         card.setOnClickListener { showEdit(t) }
         return card
@@ -525,11 +538,11 @@ class TodoActivity : AppCompatActivity() {
                     err.show("زمان یادآور باید در آینده باشد")
                     return@setOnClickListener
                 }
-                todo = Todo(id, title, note, due, 0, alarm, false)
+                todo = Todo(id, title, note, due, 0, alarm, false, active = t?.active ?: true)
             } else {
                 // یادآور تکراری تاریخ ندارد؛ فقط ساعت (و روز هفته یا روز ماه) مهم است
                 val timeOnly = LocalDate.now().atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                val base = Todo(id, title, note, timeOnly, repeat, alarm, false, weekday, monthDay)
+                val base = Todo(id, title, note, timeOnly, repeat, alarm, false, weekday, monthDay, t?.active ?: true)
                 todo = base.copy(due = TodoStore.nextRun(base, now))
             }
             TodoStore.upsert(this, todo)

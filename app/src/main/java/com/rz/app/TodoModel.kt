@@ -17,7 +17,8 @@ data class Todo(
     val alarm: Boolean,
     val done: Boolean,
     val weekday: Int = 0,
-    val monthDay: Int = 1
+    val monthDay: Int = 1,
+    val active: Boolean = true
 )
 
 val WEEKDAYS = listOf("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه")

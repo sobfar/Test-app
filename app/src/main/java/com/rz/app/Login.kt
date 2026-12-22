@@ -19,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
@@ -26,6 +27,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputLayout
 import org.json.JSONObject
 
@@ -36,6 +38,8 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var codeF: Field
     private lateinit var err: ErrorBanner
     private lateinit var loginBtn: MaterialButton
+    private lateinit var progress: LinearProgressIndicator
+    private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,29 +48,37 @@ class LoginActivity : AppCompatActivity() {
         // جلوگیری از اسکرین‌شات و نمایش در لیست برنامه‌های اخیر (کد دسترسی روی این صفحه تایپ می‌شود)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val p = pal()
+        window.statusBarColor = clr(R.color.rz_login_bg)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
+            resources.getBoolean(R.bool.rz_light_bars)
 
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.layoutDirection = View.LAYOUT_DIRECTION_RTL
         box.gravity = Gravity.CENTER_HORIZONTAL
-        box.setPadding(dp(24), dp(32), dp(24), dp(24))
+        box.setPadding(dp(24), dp(56), dp(24), dp(24))
 
-        // عنوان برنامه
+        // ----- هویت برنامه -----
+        val logo = FrameLayout(this)
+        logo.background = roundBg(p.primary, 18)
+        val logoIcon = ImageView(this)
+        logoIcon.setImageResource(R.drawable.ic_barcode)
+        logoIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.onPrimary)
+        logo.addView(logoIcon, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
+        box.addView(logo, lp(dp(72), dp(72)))
         val name = label(R.style.Text_HeadlineMedium, "Rz", p.onSurface)
         name.gravity = Gravity.CENTER
-        box.addView(name, lp(WRAP, WRAP, t = 8))
-        val tag = label(R.style.Text_BodyMedium, "مدیریت تاریخ انقضا و انبار", p.onSurfaceVariant)
+        box.addView(name, lp(WRAP, WRAP, t = 16))
+        val tag = label(R.style.Text_BodyMedium, "مدیریت ساده‌ی انبار و تاریخ انقضای کالاها", p.onSurfaceVariant)
         tag.gravity = Gravity.CENTER
-        box.addView(tag, lp(WRAP, WRAP, t = 4, b = 24))
+        box.addView(tag, lp(WRAP, WRAP, t = 4, b = 32))
 
-        // کارت ورود
-        val card = card(p.surfaceContainerLow, 12)
-        val inner = LinearLayout(this)
-        inner.orientation = LinearLayout.VERTICAL
-        inner.setPadding(dp(20), dp(20), dp(20), dp(20))
-        inner.addView(label(R.style.Text_TitleMedium, "ورود به سرور", p.onSurface))
-        inner.addView(
-            label(R.style.Text_BodySmall, "برای کار گروهی روی چند گوشی. آدرس و کد دسترسی را مدیر به تو می‌دهد.", p.onSurfaceVariant),
+        // ----- ورود به سرور -----
+        val form = LinearLayout(this)
+        form.orientation = LinearLayout.VERTICAL
+        form.addView(label(R.style.Text_TitleMedium, "ورود به سرور", p.onSurface))
+        form.addView(
+            label(R.style.Text_BodySmall, "برای کار گروهی روی چند گوشی. آدرس سرور و کد دسترسی را مدیر به تو می‌دهد.", p.onSurfaceVariant),
             lp(WRAP, WRAP, t = 4, b = 16)
         )
 
@@ -74,70 +86,97 @@ class LoginActivity : AppCompatActivity() {
         urlF.til.helperText = "فقط آدرس امن (https)"
         urlF.et.setText(Session.url(this))
         urlF.et.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        inner.addView(urlF.til, lp(MATCH, WRAP))
+        urlF.et.doAfterTextChanged { urlF.til.error = null }
+        form.addView(urlF.til, lp(MATCH, WRAP))
 
         codeF = textField("کد دسترسی", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, ltr = true)
         codeF.til.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
         codeF.et.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        inner.addView(codeF.til, lp(MATCH, WRAP, t = 12))
+        codeF.et.doAfterTextChanged { codeF.til.error = null }
+        form.addView(codeF.til, lp(MATCH, WRAP, t = 12))
 
         err = ErrorBanner(this)
-        inner.addView(err.view, lp(MATCH, WRAP, t = 12))
+        form.addView(err.view, lp(MATCH, WRAP, t = 12))
 
-        loginBtn = filledButton("ورود")
+        loginBtn = filledButton("ورود به سرور")
         loginBtn.setOnClickListener { doLogin() }
-        inner.addView(loginBtn, lp(MATCH, dp(52), t = 16))
-
-        inner.addView(
+        form.addView(loginBtn, lp(MATCH, dp(52), t = 16))
+        progress = LinearProgressIndicator(this)
+        progress.isIndeterminate = true
+        progress.visibility = View.INVISIBLE
+        form.addView(progress, lp(MATCH, WRAP, t = 4))
+        form.addView(
             label(R.style.Text_BodySmall, "کد دسترسی مثل رمز عبور است. آن را به کسی نده و جایی ننویس.", p.onSurfaceVariant),
-            lp(WRAP, WRAP, t = 12)
+            lp(WRAP, WRAP, t = 8)
         )
-        card.addView(inner)
-        box.addView(card, lp(MATCH, WRAP))
+        box.addView(form, lp(MATCH, WRAP))
 
-        // ادامه بدون سرور
-        val localBtn = outlinedButton("ادامه بدون سرور")
+        // ----- ادامه بدون سرور (گزینه‌ی دوم، واضح و در دسترس) -----
+        val orRow = LinearLayout(this)
+        orRow.orientation = LinearLayout.HORIZONTAL
+        orRow.gravity = Gravity.CENTER_VERTICAL
+        orRow.addView(divider(), lp(0, 1, 1f))
+        orRow.addView(label(R.style.Text_LabelMedium, "یا", p.onSurfaceVariant), lp(WRAP, WRAP, l = 12, r = 12))
+        orRow.addView(divider(), lp(0, 1, 1f))
+        box.addView(orRow, lp(MATCH, WRAP, t = 24, b = 24))
+
+        val localBtn = outlinedButton("ادامه بدون سرور (حالت آفلاین)")
         localBtn.setOnClickListener {
             Session.chooseLocal(this)
             goMain()
         }
-        box.addView(localBtn, lp(MATCH, dp(52), t = 16))
-        val note = label(R.style.Text_BodySmall, "در حالت محلی، داده‌ها فقط روی همین گوشی می‌مانند.", p.onSurfaceVariant)
+        box.addView(localBtn, lp(MATCH, dp(52)))
+        val note = label(R.style.Text_BodySmall, "در حالت آفلاین، داده‌ها فقط روی همین گوشی ذخیره می‌شوند و با گوشی‌های دیگر همگام نمی‌شوند. بعدا می‌توانی از تنظیمات وارد سرور شوی.", p.onSurfaceVariant)
         note.gravity = Gravity.CENTER
-        box.addView(note, lp(WRAP, WRAP, t = 8))
+        box.addView(note, lp(MATCH, WRAP, t = 8))
 
         val scroll = ScrollView(this)
         scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        scroll.setBackgroundColor(clr(R.color.rz_login_bg))
+        scroll.isFillViewport = true
         scroll.addView(box)
         setContentView(scroll)
     }
 
+    private fun setBusy(on: Boolean) {
+        busy = on
+        loginBtn.isEnabled = !on
+        loginBtn.text = if (on) "در حال اتصال..." else "ورود به سرور"
+        progress.visibility = if (on) View.VISIBLE else View.INVISIBLE
+        urlF.et.isEnabled = !on
+        codeF.et.isEnabled = !on
+    }
+
     private fun doLogin() {
+        if (busy) return   // جلوگیری از ارسال دوباره
         val raw = urlF.et.text.toString().trim()
         val token = codeF.et.text.toString().trim()
-        if (raw.isEmpty() || token.isEmpty()) {
-            err.show("آدرس سرور و کد دسترسی را وارد کن")
-            return
+        var bad = false
+        if (raw.isEmpty()) {
+            urlF.til.error = "آدرس سرور را وارد کن"
+            bad = true
+        } else if (raw.lowercase().startsWith("http://")) {
+            urlF.til.error = "فقط آدرس امن (https) پذیرفته می‌شود"
+            bad = true
         }
-        if (raw.lowercase().startsWith("http://")) {
-            err.show("فقط آدرس امن (https) پذیرفته می‌شود؛ با http کد دسترسی بدون رمزنگاری فرستاده می‌شود")
-            return
+        if (token.isEmpty()) {
+            codeF.til.error = "کد دسترسی را وارد کن"
+            bad = true
         }
+        if (bad) return
         val url = Http.normalizeUrl(raw)
-        loginBtn.isEnabled = false
-        loginBtn.text = "در حال اتصال..."
+        setBusy(true)
         Thread {
             val r = Http.request(url, token, "GET", "/api/me")
             runOnUiThread {
-                loginBtn.isEnabled = true
-                loginBtn.text = "ورود"
+                setBusy(false)
                 val body = r.body
                 when {
                     r.code == 200 && body != null -> {
                         val u = body.getJSONObject("user")
                         onLoggedIn(url, token, u.getString("username"), u.getString("role"))
                     }
-                    r.code == 401 -> err.show("کد دسترسی نامعتبر است")
+                    r.code == 401 -> codeF.til.error = "کد دسترسی نامعتبر است"
                     r.code == 403 -> err.show("این حساب غیرفعال شده است")
                     r.code == -1 -> err.show("اتصال برقرار نشد. اینترنت و آدرس سرور را بررسی کن.")
                     else -> err.show("پاسخ نامعتبر از سرور (" + toFa("${r.code}") + ")")
@@ -320,6 +359,12 @@ class UsersActivity : AppCompatActivity() {
             tb.orientation = LinearLayout.VERTICAL
             tb.addView(label(R.style.Text_TitleMedium, u.username, p.onSurface))
             tb.addView(roleBadge(u.role, u.disabled), lp(WRAP, WRAP, t = 4))
+            val perm = when (u.role) {
+                "admin" -> "دسترسی کامل و مدیریت کاربران"
+                "editor" -> "افزودن و ویرایش کالا، بدون حذف"
+                else -> "فقط مشاهده و دریافت اعلان"
+            }
+            tb.addView(label(R.style.Text_BodySmall, perm, p.onSurfaceVariant), lp(WRAP, WRAP, t = 4))
             row.addView(tb, lp(0, WRAP, 1f))
             card.addView(row)
             card.setOnClickListener { showActions(u) }

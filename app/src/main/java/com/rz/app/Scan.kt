@@ -69,7 +69,7 @@ class ViewfinderView(
         strokeWidth = 3f * d
     }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#84D5C4")
+        color = Color.parseColor("#55A5E8")
         strokeWidth = 2f * d
         strokeCap = Paint.Cap.ROUND
     }
@@ -111,7 +111,7 @@ private fun Context.camButton(iconRes: Int, desc: String): ImageButton =
 
 private fun styleTorch(b: ImageButton, on: Boolean) {
     val ctx = b.context
-    val bg = if (on) Color.parseColor("#FDBA54") else Color.parseColor("#80000000")
+    val bg = if (on) Color.parseColor("#D99527") else Color.parseColor("#80000000")
     val tint = if (on) Color.parseColor("#2B1700") else Color.WHITE
     b.background = android.graphics.drawable.RippleDrawable(
         android.content.res.ColorStateList.valueOf(withAlpha(tint, 0x2E)),

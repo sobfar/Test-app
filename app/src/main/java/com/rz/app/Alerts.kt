@@ -104,7 +104,7 @@ object Alerts {
         ensureChannels(c)
         scheduleExpiry(c)
         for (t in TodoStore.all(c)) {
-            if (!t.done) scheduleTodo(c, t)
+            if (!t.done && t.active) scheduleTodo(c, t)
         }
     }
 
@@ -179,7 +179,7 @@ object Alerts {
 
     fun fireTodo(c: Context, id: String, snooze: Boolean) {
         val t = TodoStore.get(c, id) ?: return
-        if (t.done) return
+        if (t.done || !t.active) return
         ensureChannels(c)
         val nid = 2000 + (id.hashCode() and 0xFFFF)
         val text = if (t.note.isBlank()) "زمان این یادآور رسیده است" else t.note
@@ -203,7 +203,7 @@ object Alerts {
         ensureChannels(c)
         val b = Notification.Builder(c, CH_NOTIFY)
             .setSmallIcon(R.drawable.ic_notif)
-            .setColor(0xFF20C6A5.toInt())
+            .setColor(0xFF1769AA.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp(c))
@@ -227,7 +227,7 @@ object Alerts {
         )
         val b = Notification.Builder(c, CH_ALARM)
             .setSmallIcon(R.drawable.ic_notif)
-            .setColor(0xFFF06B70.toInt())
+            .setColor(0xFFD94B50.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(big ?: text))
