@@ -38,13 +38,23 @@ object Store {
     fun loadAll(c: Context): MutableList<Item> = db(c).loadAll()
 
     fun save(c: Context, items: List<Item>) {
+        val before = db(c).load()
         db(c).saveVisible(items)
+        ActivityLog.add(c, diffEvents(before, items))
         changed(c)
     }
 
     fun consume(c: Context, id: String): Boolean {
+        val before = db(c).load().firstOrNull { it.id == id }
         val ok = db(c).consume(id)
-        if (ok) changed(c)
+        if (ok) {
+            if (before != null) {
+                val after = db(c).load().firstOrNull { it.id == id }
+                val to = after?.qty ?: 0
+                ActivityLog.add(c, listOf(LogEvent("qty", before.name, "تعداد " + toFa("${before.qty}") + " ← " + toFa("$to") + (if (after == null) " (تمام شد)" else ""))))
+            }
+            changed(c)
+        }
         return ok
     }
 

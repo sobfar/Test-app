@@ -84,46 +84,22 @@ private fun textsBox(ctx: android.content.Context, title: String, sub: String?):
 }
 
 private fun switchRow(
-    ctx: android.content.Context, title: String, sub: String?, checked: Boolean,
+    ctx: android.content.Context, iconRes: Int, title: String, sub: String?, checked: Boolean,
     onChange: (Boolean) -> Unit
 ): Pair<View, MaterialSwitch> {
-    val r = rowBase(ctx)
     val sw = MaterialSwitch(ctx)
     sw.isChecked = checked
     sw.setOnCheckedChangeListener { _, v -> onChange(v) }
-    r.addView(textsBox(ctx, title, sub), ctx.lp(0, WRAP, 1f, r = 12))
-    r.addView(sw)
-    r.setOnClickListener { sw.isChecked = !sw.isChecked }
+    val r = ctx.settingsItem(iconRes, title, sub, trailing = sw) { sw.isChecked = !sw.isChecked }
     return Pair(r, sw)
 }
 
 private fun actionRow(
     ctx: android.content.Context, title: String, sub: String?, iconRes: Int,
     danger: Boolean = false, guard: Boolean = false, onClick: () -> Unit
-): View {
-    val p = ctx.pal()
-    val r = rowBase(ctx)
-    val tint = if (danger) p.error else p.onSurfaceVariant
-    val icon = android.widget.ImageView(ctx)
-    icon.setImageResource(iconRes)
-    icon.imageTintList = android.content.res.ColorStateList.valueOf(tint)
-    r.addView(icon, ctx.lp(ctx.dp(24), ctx.dp(24), r = 16))
-    val tb = LinearLayout(ctx)
-    tb.orientation = LinearLayout.VERTICAL
-    tb.addView(ctx.label(R.style.Text_BodyLarge, title, if (danger) p.error else p.onSurface))
-    if (sub != null) tb.addView(ctx.label(R.style.Text_BodySmall, sub, p.onSurfaceVariant), ctx.lp(WRAP, WRAP, t = 2))
-    r.addView(tb, ctx.lp(0, WRAP, 1f))
-    r.isClickable = true
-    r.isFocusable = true
-    val attrs = intArrayOf(android.R.attr.selectableItemBackground)
-    val ta = ctx.obtainStyledAttributes(attrs)
-    r.foreground = ta.getDrawable(0)
-    ta.recycle()
-    r.setOnClickListener {
-        // کارهای حساس اول تایید هویت می‌خواهند (رمز یا اثر انگشت)
-        if (guard && ctx is AppCompatActivity) AppLock.require(ctx, title) { onClick() } else onClick()
-    }
-    return r
+): View = ctx.settingsItem(iconRes, title, sub, danger = danger) {
+    // کارهای حساس اول تایید هویت می‌خواهند (رمز یا اثر انگشت)
+    if (guard && ctx is AppCompatActivity) AppLock.require(ctx, title) { onClick() } else onClick()
 }
 
 // ---------- تنظیمات ----------
@@ -252,7 +228,7 @@ class SettingsActivity : AppCompatActivity() {
         if (Session.loggedIn(this)) {
             val head = rowBase(this)
             val name = Session.username(this)
-            head.addView(avatar(if (name.isNotEmpty()) name.substring(0, 1) else "?", 48), lp(dp(48), dp(48), r = 16))
+            head.addView(avatar(if (name.isNotEmpty()) name.substring(0, 1) else "?", 48), lpRel(dp(48), dp(48), end = SETTINGS_GAP_DP))
             val tb = LinearLayout(this)
             tb.orientation = LinearLayout.VERTICAL
             tb.addView(label(R.style.Text_TitleMedium, name, p.onSurface))
@@ -305,7 +281,6 @@ class SettingsActivity : AppCompatActivity() {
 
         // ----- ظاهر -----
         val look = Section(this, box, "ظاهر برنامه")
-        val themeRow = rowBase(this)
         val themeGroup = ChipGroup(this)
         themeGroup.isSingleSelection = true
         themeGroup.isSelectionRequired = true
@@ -324,12 +299,11 @@ class SettingsActivity : AppCompatActivity() {
             themeGroup.addView(c)
         }
         themeGroup.check(themeChips[Prefs.theme(this).coerceIn(0, 2)].id)
-        themeRow.addView(themeGroup)
-        look.add(themeRow)
+        look.add(settingsItem(R.drawable.ic_brightness, "تم برنامه", "روشن، تیره یا مطابق گوشی", below = themeGroup))
 
         // ----- اسکن -----
         val scan = Section(this, box, "بارکد")
-        val cont = switchRow(this, "اسکن پشت‌سرهم", "بعد از ذخیره‌ی هر کالا، دوربین دوباره باز شود", Prefs.continuous(this)) { persist() }
+        val cont = switchRow(this, R.drawable.ic_camera, "اسکن پشت‌سرهم", "بعد از ذخیره‌ی هر کالا، دوربین دوباره باز شود", Prefs.continuous(this)) { persist() }
         contSw = cont.second
         scan.add(cont.first)
         scan.add(actionRow(this, "بارکدها و اسم‌ها", "مشاهده و ویرایش بارکدهای ثبت‌شده", R.drawable.ic_barcode) {
@@ -338,14 +312,15 @@ class SettingsActivity : AppCompatActivity() {
 
         // ----- اعلان و آلارم -----
         val notif = Section(this, box, "اعلان و آلارم")
-        val en = switchRow(this, "اعلان و آلارم روزانه", "سر ساعت‌های پایین، کالاهای نزدیک انقضا بررسی می‌شوند", Prefs.enabled(this)) { persist() }
+        val en = switchRow(this, R.drawable.ic_bell, "اعلان و آلارم روزانه", "سر ساعت‌های پایین، کالاهای نزدیک انقضا بررسی می‌شوند", Prefs.enabled(this)) { persist() }
         enabledSw = en.second
         notif.add(en.first)
 
-        fun stepperRow(title: String, sub: String, initial: Int, max: Int, onChange: (Int) -> Unit): View {
-            val row = rowBase(this)
-            row.addView(textsBox(this, title, sub), lp(0, WRAP, 1f))
+        fun stepperRow(iconRes: Int, title: String, sub: String, initial: Int, max: Int, onChange: (Int) -> Unit): View {
             var v = initial
+            val ctl = LinearLayout(this)
+            ctl.orientation = LinearLayout.HORIZONTAL
+            ctl.gravity = Gravity.CENTER_VERTICAL
             val num = label(R.style.Text_TitleMedium, toFa("$v"), p.onSurface)
             num.gravity = Gravity.CENTER
             val minus = iconButton(R.drawable.ic_remove, p.secondaryContainer, p.onSecondaryContainer, 40, "کم")
@@ -364,33 +339,29 @@ class SettingsActivity : AppCompatActivity() {
                     onChange(v)
                 }
             }
-            row.addView(minus)
-            row.addView(num, lp(dp(48), WRAP))
-            row.addView(plus)
-            return row
+            ctl.addView(minus)
+            ctl.addView(num, lp(dp(40), WRAP))
+            ctl.addView(plus)
+            return settingsItem(iconRes, title, sub, trailing = ctl)
         }
 
-        notif.add(stepperRow("اعلان از چند روز مانده به انقضا", "پیش‌فرض ۳ روز", days, 365) {
+        notif.add(stepperRow(R.drawable.ic_calendar, "اعلان از چند روز مانده به انقضا", "پیش‌فرض ۳ روز", days, 365) {
             days = it
             persist()
         })
 
         val al = switchRow(
-            this, "آلارم برای کالاهای خیلی نزدیک به انقضا",
+            this, R.drawable.ic_bell, "آلارم برای کالاهای خیلی نزدیک به انقضا",
             "هر روز سر ساعت‌های پایین، تا وقتی کالا مصرف یا حذف نشده", Prefs.alarmEnabled(this)
         ) { persist() }
         alarmSw = al.second
         notif.add(al.first)
 
-        notif.add(stepperRow("آلارم از چند روز مانده", "پیش‌فرض ۲ روز؛ ۰ یعنی فقط روز آخر و منقضی‌ها", alarmDays, 30) {
+        notif.add(stepperRow(R.drawable.ic_bell, "آلارم از چند روز مانده", "پیش‌فرض ۲ روز؛ ۰ یعنی فقط روز آخر و منقضی‌ها", alarmDays, 30) {
             alarmDays = it
             persist()
         })
 
-        val modeBox = LinearLayout(this)
-        modeBox.orientation = LinearLayout.VERTICAL
-        modeBox.setPadding(dp(16), dp(12), dp(16), dp(12))
-        modeBox.addView(label(R.style.Text_BodyLarge, "نوع هشدار برای کالاهای فوری", p.onSurface))
         val modeGroup = ChipGroup(this)
         modeGroup.isSingleSelection = true
         modeGroup.isSelectionRequired = true
@@ -407,21 +378,15 @@ class SettingsActivity : AppCompatActivity() {
             modeGroup.addView(c)
         }
         modeGroup.check(modeChips[alarmMode.coerceIn(0, 2)].id)
-        modeBox.addView(modeGroup, lp(MATCH, WRAP, t = 8))
-        notif.add(modeBox)
+        notif.add(settingsItem(R.drawable.ic_bell, "نوع هشدار برای کالاهای فوری", null, below = modeGroup))
 
-        val ex = switchRow(this, "کالاهای منقضی‌شده هم هشدار بگیرند", null, Prefs.expired(this)) { persist() }
+        val ex = switchRow(this, R.drawable.ic_calendar, "کالاهای منقضی‌شده هم هشدار بگیرند", null, Prefs.expired(this)) { persist() }
         expiredSw = ex.second
         notif.add(ex.first)
 
-        val timesBox = LinearLayout(this)
-        timesBox.orientation = LinearLayout.VERTICAL
-        timesBox.setPadding(dp(16), dp(12), dp(16), dp(12))
-        timesBox.addView(label(R.style.Text_BodyLarge, "ساعت‌های هشدار در روز", p.onSurface))
         timesGroup = ChipGroup(this)
         timesGroup.chipSpacingHorizontal = dp(8)
-        timesBox.addView(timesGroup, lp(MATCH, WRAP, t = 8))
-        notif.add(timesBox)
+        notif.add(settingsItem(R.drawable.ic_calendar, "ساعت‌های هشدار در روز", "هر روز سر این ساعت‌ها بررسی می‌شود", below = timesGroup))
         renderTimes()
 
         fun notifOk(): Boolean {
@@ -528,6 +493,12 @@ class SettingsActivity : AppCompatActivity() {
         data.add(actionRow(this, "ذخیره‌ی پشتیبان", "خروجی فایل. اطلاعات فقط روی همین گوشی است؛ فایل را جای امنی نگه دار.", R.drawable.ic_backup, guard = true) {
             exportLauncher.launch("rz-backup-" + LocalDate.now() + ".json")
         })
+        data.add(actionRow(this, "آمار و گزارش‌ها", "آمار انبار، توزیع دسته‌ها و خروجی Excel و PDF", R.drawable.ic_chart) {
+            startActivity(Intent(this, ReportsActivity::class.java))
+        })
+        data.add(actionRow(this, "سابقه‌ی فعالیت", "افزودن، ویرایش، تغییر تعداد و حذف کالاها", R.drawable.ic_history) {
+            startActivity(Intent(this, HistoryActivity::class.java))
+        })
         data.add(actionRow(this, "بازیابی از فایل پشتیبان", null, R.drawable.ic_copy, guard = true) {
             if (Session.canEdit(this)) importLauncher.launch(arrayOf("*/*"))
             else Toast.makeText(this, "حساب «ناظر» اجازه‌ی بازیابی ندارد", Toast.LENGTH_SHORT).show()
@@ -536,7 +507,7 @@ class SettingsActivity : AppCompatActivity() {
         val scroll = ScrollView(this)
         scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
         scroll.addView(box)
-        setContentView(withBottomNav(3, scroll))
+        setContentView(withBottomNav(scroll))
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -636,7 +607,7 @@ class CalendarActivity : AppCompatActivity() {
         val scroll = ScrollView(this)
         scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
         scroll.addView(box)
-        setContentView(withBottomNav(2, scroll))
+        setContentView(withBottomNav(scroll))
     }
 
     override fun onResume() {

@@ -10,6 +10,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -292,7 +293,20 @@ fun Context.catChip(index: Int, label: String): Chip = filterChip(label)
 
 // ---------- ناوبری پایین (تب‌های اصلی) ----------
 // 0 انبار، 1 یادآورها، 2 تقویم، 3 تنظیمات
-fun AppCompatActivity.withBottomNav(selected: Int, content: View): View {
+//
+// ریشه‌ی باگ قبلی: هر تب یک Activity جدا بود و گزینه‌ی انتخاب‌شده در همان لحظه‌ی لمس (قبل از رفتن به صفحه‌ی بعد)
+// روی نوار صفحه‌ی فعلی عوض می‌شد؛ با «برگشت»، صفحه‌ی قبلی با گزینه‌ی اشتباه نمایش داده می‌شد.
+// راه‌حل: گزینه‌ی انتخاب‌شده فقط از روی خودِ صفحه‌ی نمایش‌داده‌شده (نوع Activity) مشخص می‌شود و هر بار که صفحه
+// نمایان می‌شود دوباره همگام می‌شود. لمس گزینه‌ها خودش انتخاب را عوض نمی‌کند.
+fun AppCompatActivity.currentTab(): Int = when (this) {
+    is MainActivity -> 0
+    is TodoActivity -> 1
+    is CalendarActivity -> 2
+    is SettingsActivity -> 3
+    else -> -1
+}
+
+fun AppCompatActivity.withBottomNav(content: View): View {
     val root = LinearLayout(this)
     root.orientation = LinearLayout.VERTICAL
     root.layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -303,16 +317,24 @@ fun AppCompatActivity.withBottomNav(selected: Int, content: View): View {
     nav.menu.add(0, 1, 1, "یادآورها").setIcon(R.drawable.ic_checklist)
     nav.menu.add(0, 2, 2, "تقویم").setIcon(R.drawable.ic_calendar)
     nav.menu.add(0, 3, 3, "تنظیمات").setIcon(R.drawable.ic_settings)
-    nav.selectedItemId = selected
+    val sync = { nav.menu.findItem(currentTab())?.isChecked = true }
+    sync()
+    // false یعنی خودِ لمس، گزینه را انتخاب‌شده نشان ندهد؛ فقط صفحه‌ی مقصد انتخاب را تعیین می‌کند
     nav.setOnItemSelectedListener { item ->
-        openTab(this, item.itemId, selected)
-        true
+        openTab(this, item.itemId)
+        false
     }
+    lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+        override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
+            sync()
+        }
+    })
     root.addView(nav, LinearLayout.LayoutParams(MATCH, WRAP))
     return root
 }
 
-fun openTab(a: AppCompatActivity, tab: Int, current: Int) {
+fun openTab(a: AppCompatActivity, tab: Int) {
+    val current = a.currentTab()
     if (tab == current) return
     val target = when (tab) {
         0 -> MainActivity::class.java
@@ -324,7 +346,66 @@ fun openTab(a: AppCompatActivity, tab: Int, current: Int) {
     if (tab == 0) i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     else i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
     a.startActivity(i)
-    if (current != 0) a.finish()
+    if (current > 0) a.finish()   // برگشت از هر تب همیشه به انبار است
+}
+
+// فاصله‌ی نسبی (شروع/پایان) که با راست‌به‌چپ درست کار می‌کند
+fun Context.lpRel(w: Int, h: Int, weight: Float = 0f, start: Int = 0, top: Int = 0, end: Int = 0, bottom: Int = 0): LinearLayout.LayoutParams {
+    val p = LinearLayout.LayoutParams(w, h, weight)
+    p.topMargin = dp(top)
+    p.bottomMargin = dp(bottom)
+    p.marginStart = dp(start)
+    p.marginEnd = dp(end)
+    return p
+}
+
+// ---------- SettingsItem: ردیف استاندارد تنظیمات ----------
+// آیکون ۲۴dp در ظرف ثابت، فاصله‌ی ۱۶dp تا متن، ارتفاع حداقل ۵۶dp (۷۲dp با توضیح)، متن‌ها هم‌تراز
+const val SETTINGS_ICON_DP = 24
+const val SETTINGS_GAP_DP = 16
+
+fun Context.settingsItem(
+    iconRes: Int,
+    title: String,
+    desc: String? = null,
+    danger: Boolean = false,
+    trailing: View? = null,
+    below: View? = null,
+    onClick: (() -> Unit)? = null
+): LinearLayout {
+    val p = pal()
+    val row = LinearLayout(this)
+    row.orientation = LinearLayout.HORIZONTAL
+    row.layoutDirection = View.LAYOUT_DIRECTION_RTL
+    row.gravity = if (below != null) Gravity.TOP else Gravity.CENTER_VERTICAL
+    row.setPadding(dp(16), dp(12), dp(16), dp(12))
+    row.minimumHeight = dp(if (desc != null || below != null) 72 else 56)
+
+    // ظرف ثابت آیکون
+    val iconBox = FrameLayout(this)
+    val icon = ImageView(this)
+    icon.setImageResource(iconRes)
+    icon.imageTintList = ColorStateList.valueOf(if (danger) p.error else p.onSurfaceVariant)
+    iconBox.addView(icon, FrameLayout.LayoutParams(dp(SETTINGS_ICON_DP), dp(SETTINGS_ICON_DP), Gravity.CENTER))
+    row.addView(iconBox, lpRel(dp(SETTINGS_ICON_DP), dp(if (below != null) 28 else SETTINGS_ICON_DP), end = SETTINGS_GAP_DP))
+
+    val col = LinearLayout(this)
+    col.orientation = LinearLayout.VERTICAL
+    col.addView(label(R.style.Text_BodyLarge, title, if (danger) p.error else p.onSurface))
+    if (desc != null) col.addView(label(R.style.Text_BodySmall, desc, p.onSurfaceVariant), lpRel(WRAP, WRAP, top = 2))
+    if (below != null) col.addView(below, lpRel(MATCH, WRAP, top = 8))
+    row.addView(col, lpRel(0, WRAP, 1f))
+
+    if (trailing != null) row.addView(trailing, lpRel(WRAP, WRAP, start = SETTINGS_GAP_DP))
+    if (onClick != null) {
+        row.isClickable = true
+        row.isFocusable = true
+        val ta = obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+        row.foreground = ta.getDrawable(0)
+        ta.recycle()
+        row.setOnClickListener { onClick() }
+    }
+    return row
 }
 
 // ردیف لیست استاندارد: آیکون، عنوان و توضیح (برای شیت‌ها و فهرست‌ها)
@@ -339,7 +420,7 @@ fun Context.listRow(iconRes: Int, title: String, sub: String?, onClick: () -> Un
     val icon = ImageView(this)
     icon.setImageResource(iconRes)
     icon.imageTintList = ColorStateList.valueOf(p.onSurfaceVariant)
-    r.addView(icon, lp(dp(24), dp(24), l = 0, r = 16))
+    r.addView(icon, lpRel(dp(24), dp(24), end = 16))
     val tb = LinearLayout(this)
     tb.orientation = LinearLayout.VERTICAL
     tb.addView(label(R.style.Text_BodyLarge, title, p.onSurface))

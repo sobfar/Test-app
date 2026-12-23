@@ -75,9 +75,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var emptyHint: TextView
     private lateinit var subTv: TextView
     private lateinit var heroText: TextView
+    private lateinit var statusDot: View
     private lateinit var addFab: FloatingActionButton
     private lateinit var fabBox: LinearLayout
-    private val statCards = ArrayList<LinearLayout>()
+    private val statCards = ArrayList<MaterialCardView>()
     private val statNums = ArrayList<TextView>()
     private val mainChips = ArrayList<Chip>()
     private lateinit var subRow: LinearLayout
@@ -213,9 +214,17 @@ class MainActivity : AppCompatActivity() {
                     h.badgeBottom.text = "روز مانده"
                 }
             }
+            // حاشیه‌ی کارت: عادی خنثی، نزدیک انقضا کهربایی، منقضی قرمز
+            val strokeCol = when {
+                d < 0 -> p.error
+                d <= warn -> p.warning
+                else -> p.outlineVariant
+            }
+            h.card.setStrokeColor(strokeCol)
+            h.card.strokeWidth = ctx.dp(if (d <= warn) 2 else 1)
             h.title.text = item.name
             h.line2.text = catLabel(item.cat) + "  ·  تعداد " + toFa("${item.qty}")
-            h.line3.text = "انقضا: " + Jalali.format(LocalDate.parse(item.date))
+            h.line3.text = "انقضا: " + Jalali.format(LocalDate.parse(item.date)) + "  ·  " + statusText(d)
             h.line3.setTextColor(if (d <= warn) colors.second else p.onSurfaceVariant)
             val canEdit = Session.canEdit(ctx)
             h.use.visibility = if (canEdit) View.VISIBLE else View.GONE
@@ -230,8 +239,8 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- ساخت صفحه ----------
 
-    // آمار فشرده: یک کارت با سه ستون (کل، نزدیک انقضا، منقضی)؛ با لمس، لیست فیلتر می‌شود
-    private fun buildStats(): MaterialCardView {
+    // آمار: سه کارت هم‌اندازه (ارتفاع ثابت)؛ با لمس، لیست فیلتر می‌شود
+    private fun buildStats(): LinearLayout {
         val p = pal()
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
@@ -241,17 +250,19 @@ class MainActivity : AppCompatActivity() {
             Triple("منقضی", p.error, p.error)
         )
         for ((i, sp) in specs.withIndex()) {
+            val c = card(p.surfaceContainerLow, 12)
             val col = LinearLayout(this)
             col.orientation = LinearLayout.VERTICAL
-            col.gravity = Gravity.CENTER
-            col.setPadding(dp(8), dp(10), dp(8), dp(10))
+            col.gravity = Gravity.CENTER_VERTICAL
+            col.setPadding(dp(12), 0, dp(12), 0)
+            val cap = label(R.style.Text_LabelMedium, sp.first, sp.third)
             val num = label(R.style.Text_TitleLarge, "۰", sp.second)
-            val cap = label(R.style.Text_LabelSmall, sp.first, sp.third)
-            col.addView(num)
-            col.addView(cap, lp(WRAP, WRAP, t = 2))
-            col.isClickable = true
-            col.isFocusable = true
-            col.setOnClickListener {
+            col.addView(cap)
+            col.addView(num, lp(WRAP, WRAP, t = 2))
+            c.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+            c.isClickable = true
+            c.isFocusable = true
+            c.setOnClickListener {
                 statusFilter = when (i) {
                     0 -> 0
                     1 -> if (statusFilter == 1) 0 else 1
@@ -259,19 +270,18 @@ class MainActivity : AppCompatActivity() {
                 }
                 refresh()
             }
-            statCards.add(col)
+            statCards.add(c)
             statNums.add(num)
-            row.addView(col, lp(0, WRAP, 1f))
-            if (i < 2) row.addView(divider().also { it.layoutParams = lp(1, dp(32)) })
+            val gap = if (i == 0) lp(0, dp(64), 1f, r = 0, l = 4) else if (i == 1) lp(0, dp(64), 1f, l = 4, r = 4) else lp(0, dp(64), 1f, l = 0, r = 4)
+            row.addView(c, gap)
         }
-        val c = card(p.surfaceContainerLow, 12)
-        c.addView(row)
-        return c
+        return row
     }
 
-    private fun styleStat(c: LinearLayout, on: Boolean) {
+    private fun styleStat(c: MaterialCardView, on: Boolean, idle: Int) {
         val p = pal()
-        c.background = if (on) roundBg(p.secondaryContainer, 8) else null
+        c.setStrokeColor(if (on) p.primary else idle)
+        c.strokeWidth = dp(if (on) 2 else 1)
     }
 
     // افزودن کالا: اسکن بارکد یا ورود دستی
@@ -302,14 +312,20 @@ class MainActivity : AppCompatActivity() {
     // منوی حساب: همگام‌سازی، گروه‌بندی و تنظیمات
     private fun showMore(anchor: View) {
         val pm = PopupMenu(this, anchor)
-        if (Session.loggedIn(this)) pm.menu.add(0, 3, 0, "همگام‌سازی الان")
-        val g = pm.menu.add(0, 4, 1, "گروه‌بندی بر اساس دسته")
+        val who = if (Session.loggedIn(this)) Session.username(this) + " · " + Session.roleFa(Session.role(this)) else "حالت محلی (بدون سرور)"
+        pm.menu.add(0, 9, 0, who).isEnabled = false
+        if (Session.loggedIn(this)) pm.menu.add(0, 3, 1, "همگام‌سازی الان")
+        pm.menu.add(0, 5, 2, "آمار و گزارش‌ها")
+        pm.menu.add(0, 6, 3, "سابقه‌ی فعالیت")
+        val g = pm.menu.add(0, 4, 4, "گروه‌بندی بر اساس دسته")
         g.isCheckable = true
         g.isChecked = groupByCat
-        pm.menu.add(0, 2, 2, "تنظیمات حساب")
+        pm.menu.add(0, 2, 5, "تنظیمات")
         pm.setOnMenuItemClickListener { m ->
             when (m.itemId) {
-                2 -> openTab(this, 3, 0)
+                2 -> openTab(this, 3)
+                5 -> startActivity(Intent(this, ReportsActivity::class.java))
+                6 -> startActivity(Intent(this, HistoryActivity::class.java))
                 3 -> {
                     Toast.makeText(this, "در حال همگام‌سازی...", Toast.LENGTH_SHORT).show()
                     SyncEngine.syncAsync(this)
@@ -348,54 +364,41 @@ class MainActivity : AppCompatActivity() {
         val content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
 
-        // ----- سربرگ: لوگو و عنوان | اعلان‌ها و حساب -----
+        // ----- سربرگ فشرده: عنوان و توضیح (راست) | اعلان‌ها و حساب (چپ) -----
         val header = LinearLayout(this)
         header.orientation = LinearLayout.VERTICAL
-        header.setPadding(dp(16), dp(8), dp(16), dp(4))
+        header.setPadding(dp(16), dp(4), dp(16), dp(4))
 
         val top = LinearLayout(this)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
-        val logo = FrameLayout(this)
-        logo.background = roundBg(p.primary, 8)
-        val logoIcon = ImageView(this)
-        logoIcon.setImageResource(R.drawable.ic_barcode)
-        logoIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.onPrimary)
-        logo.addView(logoIcon, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-        top.addView(logo, lp(dp(32), dp(32), l = 12))
         val titles = LinearLayout(this)
         titles.orientation = LinearLayout.VERTICAL
         titles.addView(label(R.style.Text_TitleLarge, "انبار", p.onSurface))
-        subTv = label(R.style.Text_BodySmall, "", p.onSurfaceVariant)
-        titles.addView(subTv)
+        titles.addView(label(R.style.Text_BodySmall, "مدیریت کالاهای شما", p.onSurfaceVariant))
         top.addView(titles, lp(0, WRAP, 1f))
 
-        val bell = iconButton(R.drawable.ic_bell, Color.TRANSPARENT, p.onSurfaceVariant, 48, "یادآورها")
-        bell.setOnClickListener { openTab(this, 1, 0) }
+        val bell = iconButton(R.drawable.ic_bell, Color.TRANSPARENT, p.onSurfaceVariant, 44, "یادآورها")
+        bell.setOnClickListener { openTab(this, 1) }
         val uname = if (Session.loggedIn(this)) Session.username(this) else "من"
         val avatarView = avatar(if (uname.isNotEmpty()) uname.substring(0, 1) else "؟", 36)
         avatarView.setOnClickListener { showMore(avatarView) }
         avatarView.contentDescription = "حساب کاربری"
-        top.addView(bell, lp(dp(48), dp(48)))
+        top.addView(bell, lp(dp(44), dp(44)))
         top.addView(avatarView, lp(dp(36), dp(36), l = 4))
         header.addView(top, lp(MATCH, WRAP))
-
-        // خلاصه‌ی یک‌خطی و آمار فشرده
-        heroText = label(R.style.Text_BodyMedium, "", p.onSurfaceVariant)
-        header.addView(heroText, lp(MATCH, WRAP, t = 4, b = 8))
-        header.addView(buildStats(), lp(MATCH, WRAP))
         content.addView(header, lp(MATCH, WRAP))
 
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
-        body.setPadding(dp(16), dp(12), dp(16), 0)
+        body.setPadding(dp(16), dp(4), dp(16), 0)
 
         // ----- جستجو (با دکمه‌ی اسکن بارکد) -----
         val searchCard = card(p.surfaceContainerHigh, 12)
         val searchRow = LinearLayout(this)
         searchRow.orientation = LinearLayout.HORIZONTAL
         searchRow.gravity = Gravity.CENTER_VERTICAL
-        searchRow.setPadding(dp(16), 0, dp(6), 0)
+        searchRow.setPadding(dp(6), 0, dp(16), 0)
         val sIcon = ImageView(this)
         sIcon.setImageResource(R.drawable.ic_search)
         sIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.onSurfaceVariant)
@@ -419,7 +422,20 @@ class MainActivity : AppCompatActivity() {
         searchRow.addView(searchEt, lp(0, dp(48), 1f, l = 12, r = 4))
         searchRow.addView(scanSearch)
         searchCard.addView(searchRow, FrameLayout.LayoutParams(MATCH, dp(48)))
-        body.addView(searchCard, lp(MATCH, dp(48)))
+        header.addView(searchCard, lp(MATCH, dp(48), t = 8))
+
+        // وضعیت فشرده‌ی انبار (پیام پویا) و وضعیت همگام‌سازی
+        val statusRow = LinearLayout(this)
+        statusRow.orientation = LinearLayout.HORIZONTAL
+        statusRow.gravity = Gravity.CENTER_VERTICAL
+        statusDot = View(this)
+        statusRow.addView(statusDot, lp(dp(8), dp(8), l = 8))
+        heroText = label(R.style.Text_BodyMedium, "", p.onSurface)
+        statusRow.addView(heroText, lp(0, WRAP, 1f))
+        subTv = label(R.style.Text_LabelMedium, "", p.onSurfaceVariant)
+        statusRow.addView(subTv)
+        header.addView(statusRow, lp(MATCH, WRAP, t = 10, b = 8))
+        header.addView(buildStats(), lp(MATCH, WRAP, b = 4))
 
         // ----- دسته‌ها (دو سطحی: اصلی و زیردسته) -----
         val mainRow = LinearLayout(this)
@@ -533,7 +549,7 @@ class MainActivity : AppCompatActivity() {
         val fabLp = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
         fabLp.setMargins(dp(16), dp(16), dp(16), dp(16))
         root.addView(fabBox, fabLp)
-        setContentView(withBottomNav(0, root))
+        setContentView(withBottomNav(root))
 
         searchEt.doAfterTextChanged { refresh() }
 
@@ -645,15 +661,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSyncStatus() {
         if (!Session.loggedIn(this)) {
-            subTv.text = "حالت محلی · داده‌ها فقط روی همین گوشی"
+            subTv.text = "حالت محلی"
             return
         }
         val pending = Store.loadAll(this).count { it.dirty }
         val last = Session.lastOk(this)
         val t = if (last > 0) toFa(SimpleDateFormat("HH:mm", Locale.US).format(Date(last))) else "—"
-        var line = Session.username(this) + " · " + Session.roleFa(Session.role(this)) + " · همگام در " + t
-        if (pending > 0) line += " · " + toFa("$pending") + " تغییر در انتظار"
-        if (SyncEngine.lastFailed) line += " · آفلاین"
+        var line = if (SyncEngine.lastFailed) "آفلاین" else "همگام " + t
+        if (pending > 0) line += " · " + toFa("$pending") + " در انتظار"
         subTv.text = line
     }
 
@@ -724,17 +739,23 @@ class MainActivity : AppCompatActivity() {
         statNums[0].text = toFa("${items.size}")
         statNums[1].text = toFa("$soon")
         statNums[2].text = toFa("$expired")
+        val pl = pal()
+        val idle = listOf(pl.outlineVariant, withAlpha(pl.warning, 0x80), withAlpha(pl.error, 0x80))
         for ((i, c) in statCards.withIndex()) {
             val on = (i == 0 && statusFilter == 0) || (i == 1 && (statusFilter == 1 || statusFilter == 3)) ||
                 (i == 2 && (statusFilter == 2 || statusFilter == 3))
-            styleStat(c, on)
+            styleStat(c, on, idle[i])
         }
-        heroText.text = when {
-            items.isEmpty() -> "اولین کالا را اضافه کن"
-            expired > 0 -> toFa("$expired") + " کالا منقضی شده"
-            soon > 0 -> toFa("$soon") + " کالا نزدیک انقضاست"
-            else -> "همه‌چیز مرتب است ✓"
+        // پیام وضعیت: بر اساس شرایط واقعی انبار عوض می‌شود
+        val msg: Triple<String, Int, Int> = when {
+            items.isEmpty() -> Triple("هنوز کالایی ثبت نشده", pl.onSurfaceVariant, pl.outline)
+            expired > 0 -> Triple(toFa("$expired") + " کالا منقضی شده؛ بررسی کن", pl.error, pl.error)
+            soon > 0 -> Triple(toFa("$soon") + " کالا نزدیک انقضاست", pl.warning, pl.warning)
+            else -> Triple("همه‌چیز مرتب است", pl.success, pl.success)
         }
+        heroText.text = msg.first
+        heroText.setTextColor(msg.second)
+        statusDot.background = roundBg(msg.third, 4)
 
         if (items.isEmpty()) {
             emptyTitle.text = "هنوز کالایی ثبت نشده"
@@ -1015,6 +1036,25 @@ class MainActivity : AppCompatActivity() {
         // دسته (شاخه‌ای)
         val picker = CategoryPicker(this, existing?.cat ?: pre?.second ?: DEFAULT_CAT)
         box.addView(picker.view, lp(MATCH, WRAP))
+
+        // تشخیص بارکد تکراری: اگر این بارکد قبلا ثبت شده باشد، همان‌جا نشان داده می‌شود
+        fun dupHint() {
+            val code = normDigits(bcF.et.text.toString()).trim()
+            if (code.isEmpty()) {
+                bcF.til.helperText = null
+                return
+            }
+            val dup = Store.load(this).filter { it.barcode == code && it.id != existing?.id }
+            bcF.til.helperText = if (dup.isNotEmpty()) {
+                "این بارکد قبلا ثبت شده: " + dup.first().name + " (" + toFa("${dup.size}") + " مورد). با همان تاریخ ذخیره کنی، تعدادش اضافه می‌شود."
+            } else null
+        }
+        bcF.et.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = dupHint()
+        })
+        dupHint()
 
         // اسکن بارکد از داخل فرم
         bcF.til.setEndIconOnClickListener {

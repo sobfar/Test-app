@@ -197,7 +197,7 @@ class TodoActivity : AppCompatActivity() {
         val fl = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END)
         fl.setMargins(dp(16), dp(16), dp(16), dp(20))
         frame.addView(fab, fl)
-        setContentView(withBottomNav(1, frame))
+        setContentView(withBottomNav(frame))
     }
 
     override fun onResume() {

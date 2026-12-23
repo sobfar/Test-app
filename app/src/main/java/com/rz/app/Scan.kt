@@ -237,6 +237,7 @@ class ScanActivity : AppCompatActivity() {
                             val v = codes.firstOrNull()?.rawValue
                             if (v != null && !done) {
                                 done = true
+                                ScanFeedback.success(this@ScanActivity)
                                 setResult(RESULT_OK, Intent().putExtra("code", v))
                                 finish()
                             }
@@ -836,5 +837,29 @@ class LabelScanActivity : AppCompatActivity() {
         row.addView(again, lp(0, dp(52), 1f, l = 6))
         panelBox.addView(row, lp(MATCH, WRAP, t = 16))
         panel.visibility = View.VISIBLE
+    }
+}
+
+// بازخورد موفقیت اسکن: لرزش کوتاه و بوق (بدون هیچ وابستگی اضافه)
+object ScanFeedback {
+    fun success(c: android.content.Context) {
+        try {
+            val v = c.getSystemService(android.os.Vibrator::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                v.vibrate(android.os.VibrationEffect.createOneShot(60, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(60)
+            }
+        } catch (e: Exception) {
+            // دستگاه لرزش ندارد
+        }
+        try {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70)
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 120)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tg.release() }, 400)
+        } catch (e: Exception) {
+            // مهم نیست
+        }
     }
 }
