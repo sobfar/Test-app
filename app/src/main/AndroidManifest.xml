@@ -40,6 +40,8 @@
         <activity android:name=".LabelScanActivity" android:exported="false" />
         <activity android:name=".TodoActivity" android:exported="false" />
         <activity android:name=".ProductDetailActivity" android:exported="false" />
+        <activity android:name=".ReportsActivity" android:exported="false" />
+        <activity android:name=".HistoryActivity" android:exported="false" />
         <activity
             android:name=".AlarmActivity"
             android:exported="false"
