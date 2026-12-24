@@ -57,6 +57,7 @@ class Pal(private val c: Context) {
     val onErrorContainer: Int get() = c.clr(R.color.rz_on_error_container)
     val warnContainer: Int get() = c.clr(R.color.rz_warn_container)
     val onWarnContainer: Int get() = c.clr(R.color.rz_on_warn_container)
+    val secondary: Int get() = c.clr(R.color.rz_secondary)
     val warning: Int get() = c.clr(R.color.rz_warn)
     val success: Int get() = c.clr(R.color.rz_ok)
     val info: Int get() = c.clr(R.color.rz_info)
