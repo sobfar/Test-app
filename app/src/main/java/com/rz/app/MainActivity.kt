@@ -169,7 +169,9 @@ class MainActivity : AppCompatActivity() {
             val title = ctx.label(R.style.Text_TitleMedium, "", p.onSurface)
             val line2 = ctx.label(R.style.Text_BodySmall, "", p.onSurfaceVariant)
             val line3 = ctx.label(R.style.Text_BodySmall, "", p.onSurfaceVariant)
-            texts.addView(title)
+            title.maxLines = 2
+            title.ellipsize = android.text.TextUtils.TruncateAt.END
+            texts.addView(title, ctx.lp(MATCH, WRAP))
             texts.addView(line2, ctx.lp(WRAP, WRAP, t = 2))
             texts.addView(line3, ctx.lp(WRAP, WRAP, t = 2))
 
@@ -222,7 +224,7 @@ class MainActivity : AppCompatActivity() {
             }
             h.card.setStrokeColor(strokeCol)
             h.card.strokeWidth = ctx.dp(if (d <= warn) 2 else 1)
-            h.title.text = item.name
+            h.title.setBidiText(item.name)
             h.line2.text = catLabel(item.cat) + "  ·  تعداد " + toFa("${item.qty}")
             h.line3.text = "انقضا: " + Jalali.format(LocalDate.parse(item.date)) + "  ·  " + statusText(d)
             h.line3.setTextColor(if (d <= warn) colors.second else p.onSurfaceVariant)
@@ -1021,6 +1023,7 @@ class MainActivity : AppCompatActivity() {
         // نام
         val nameF = textField("نام کالا")
         nameF.et.setText(existing?.name ?: pre?.first ?: "")
+        nameF.et.bidiInput()
         nameF.til.endIconMode = TextInputLayout.END_ICON_CUSTOM
         nameF.til.setEndIconDrawable(R.drawable.ic_camera)
         nameF.til.endIconContentDescription = "خواندن اسم از روی لیبل کالا"

@@ -272,6 +272,7 @@ class TodoActivity : AppCompatActivity() {
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(dp(12), dp(12), dp(16), dp(12))
+        row.minimumHeight = dp(72)
 
         val check = iconButton(
             R.drawable.ic_check,
@@ -288,7 +289,10 @@ class TodoActivity : AppCompatActivity() {
         tb.orientation = LinearLayout.VERTICAL
         val title = label(R.style.Text_TitleMedium, t.title, p.onSurface)
         if (t.done) title.paintFlags = title.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-        tb.addView(title)
+        title.applyBidi(t.title)
+        title.maxLines = 4
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        tb.addView(title, lp(MATCH, WRAP))
         val meta = LinearLayout(this)
         meta.orientation = LinearLayout.HORIZONTAL
         meta.gravity = Gravity.CENTER_VERTICAL
@@ -313,7 +317,13 @@ class TodoActivity : AppCompatActivity() {
             meta.addView(late, lp(WRAP, WRAP, l = 6))
         }
         tb.addView(meta, lp(WRAP, WRAP, t = 4))
-        if (t.note.isNotBlank()) tb.addView(label(R.style.Text_BodySmall, t.note, p.onSurfaceVariant), lp(WRAP, WRAP, t = 4))
+        if (t.note.isNotBlank()) {
+            val noteTv = label(R.style.Text_BodySmall, t.note, p.onSurfaceVariant)
+            noteTv.applyBidi(t.note)
+            noteTv.maxLines = 3
+            noteTv.ellipsize = android.text.TextUtils.TruncateAt.END
+            tb.addView(noteTv, lp(MATCH, WRAP, t = 4))
+        }
         row.addView(tb, lp(0, WRAP, 1f))
         if (!t.done) {
             val sw = MaterialSwitch(this)
@@ -367,9 +377,11 @@ class TodoActivity : AppCompatActivity() {
 
         val titleF = textField("چه کاری باید انجام شود؟")
         titleF.et.setText(t?.title ?: "")
+        titleF.et.bidiInput()
         box.addView(titleF.til, lp(MATCH, WRAP, t = 8))
         val noteF = textField("توضیح (اختیاری)")
         noteF.et.setText(t?.note ?: "")
+        noteF.et.bidiInput()
         box.addView(noteF.til, lp(MATCH, WRAP, t = 12))
 
         // زمان

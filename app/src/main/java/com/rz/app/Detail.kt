@@ -73,7 +73,9 @@ class ProductDetailActivity : AppCompatActivity() {
         val colors = statusColors(d, warn)
 
         // نام و وضعیت انقضا
-        box.addView(label(R.style.Text_HeadlineSmall, item.name, p.onSurface), lp(MATCH, WRAP, t = 4))
+        val nameTv = label(R.style.Text_HeadlineSmall, item.name, p.onSurface)
+        nameTv.applyBidi(item.name)
+        box.addView(nameTv, lp(MATCH, WRAP, t = 4))
         box.addView(catTag(item.cat), lp(WRAP, WRAP, t = 8))
 
         val statusCard = card(colors.first, 12, null, 0)

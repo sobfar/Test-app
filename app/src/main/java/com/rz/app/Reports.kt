@@ -31,8 +31,6 @@ import java.util.Locale
 // ---------- سابقه‌ی فعالیت (روی همین گوشی) ----------
 // فقط نام کالا، نوع کار، جزئیات، کاربر و زمان ذخیره می‌شود. هیچ کد دسترسی یا اطلاعات ورود در سابقه نیست.
 
-class LogEntry(val time: Long, val user: String, val type: String, val name: String, val detail: String)
-
 object ActivityLog {
     private const val MAX = 500
 
@@ -68,119 +66,6 @@ object ActivityLog {
     }
 }
 
-// ---------- خروجی PDF ----------
-
-fun buildPdf(c: Context, items: List<Item>, out: OutputStream) {
-    val today = LocalDate.now()
-    val warn = Prefs.days(c)
-    val rows = reportRows(items, today, warn)
-    val st = computeStats(items, today, warn)
-    val regular = ResourcesCompat.getFont(c, R.font.vazirmatn_regular) ?: Typeface.DEFAULT
-    val bold = ResourcesCompat.getFont(c, R.font.vazirmatn_bold) ?: Typeface.DEFAULT_BOLD
-
-    val pw = 595
-    val ph = 842
-    val margin = 32f
-    val widths = floatArrayOf(188f, 42f, 122f, 76f, 103f)   // نام، تعداد، دسته، تاریخ، وضعیت (از راست به چپ)
-    val rowH = 24f
-
-    fun paint(size: Float, tf: Typeface, color: Int): TextPaint {
-        val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
-        p.textSize = size
-        p.typeface = tf
-        p.color = color
-        p.textAlign = Paint.Align.RIGHT
-        return p
-    }
-    val title = paint(17f, bold, 0xFF202936.toInt())
-    val sub = paint(10f, regular, 0xFF697586.toInt())
-    val head = paint(10f, bold, 0xFF202936.toInt())
-    val body = paint(10f, regular, 0xFF202936.toInt())
-    val line = Paint()
-    line.color = 0xFFE3E7EC.toInt()
-    line.strokeWidth = 0.8f
-    val headBg = Paint()
-    headBg.color = 0xFFE3EEF8.toInt()
-
-    fun fit(text: String, p: TextPaint, w: Float): String =
-        TextUtils.ellipsize(text, p, w, TextUtils.TruncateAt.END).toString()
-
-    val doc = PdfDocument()
-    var pageNo = 0
-    var page: PdfDocument.Page? = null
-    var canvas: android.graphics.Canvas? = null
-    var y = 0f
-    val right = pw - margin
-
-    fun finishPage() {
-        val p = page ?: return
-        val cv = canvas!!
-        val f = paint(9f, regular, 0xFF697586.toInt())
-        f.textAlign = Paint.Align.CENTER
-        cv.drawText("صفحه " + toFa("$pageNo"), pw / 2f, ph - 18f, f)
-        doc.finishPage(p)
-    }
-
-    fun tableHeader() {
-        val cv = canvas!!
-        cv.drawRect(margin, y, right, y + rowH, headBg)
-        var x = right
-        for ((i, h) in REPORT_HEADERS.withIndex()) {
-            cv.drawText(h, x - 6f, y + 16f, head)
-            x -= widths[i]
-        }
-        y += rowH
-    }
-
-    fun newPage() {
-        finishPage()
-        pageNo++
-        page = doc.startPage(PdfDocument.PageInfo.Builder(pw, ph, pageNo).create())
-        canvas = page!!.canvas
-        y = margin
-        if (pageNo == 1) {
-            val cv = canvas!!
-            cv.drawText("گزارش موجودی انبار", right, y + 16f, title)
-            y += 30f
-            cv.drawText("تاریخ گزارش: " + Jalali.format(today), right, y + 10f, sub)
-            y += 16f
-            cv.drawText(
-                "تعداد کالاها: " + toFa("${st.products}") + "  ·  مجموع: " + toFa("${st.units}") +
-                    "  ·  نزدیک انقضا: " + toFa("${st.soon}") + "  ·  منقضی: " + toFa("${st.expired}"),
-                right, y + 10f, sub
-            )
-            y += 22f
-        }
-        tableHeader()
-    }
-
-    newPage()
-    for (r in rows) {
-        if (y + rowH > ph - 40f) newPage()
-        val cv = canvas!!
-        val cells = listOf(r.name, toFa("${r.qty}"), r.cat, r.date, r.status)
-        var x = right
-        for ((i, t) in cells.withIndex()) {
-            val p = if (i == 4) {
-                val col = when {
-                    r.status.startsWith("منقضی") -> 0xFFD94B50.toInt()
-                    r.status.startsWith("نزدیک") || r.status.startsWith("امروز") -> 0xFFB7791F.toInt()
-                    else -> 0xFF21865B.toInt()
-                }
-                paint(10f, bold, col)
-            } else body
-            cv.drawText(fit(t, p, widths[i] - 12f), x - 6f, y + 16f, p)
-            x -= widths[i]
-        }
-        cv.drawLine(margin, y + rowH, right, y + rowH, line)
-        y += rowH
-    }
-    if (rows.isEmpty()) canvas!!.drawText("هنوز کالایی ثبت نشده است", right - 6f, y + 18f, body)
-    finishPage()
-    doc.writeTo(out)
-    doc.close()
-}
-
 // ---------- آمار و گزارش‌ها ----------
 
 class ReportsActivity : AppCompatActivity() {
@@ -188,14 +73,19 @@ class ReportsActivity : AppCompatActivity() {
     private val xlsxLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
             if (uri != null) save(uri, "Excel") { out ->
-                out.write(reportXlsx(Store.load(this), LocalDate.now(), Prefs.days(this)))
+                out.write(buildReportWorkbook(currentReportData()))
             }
         }
 
     private val pdfLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-            if (uri != null) save(uri, "PDF") { out -> buildPdf(this, Store.load(this), out) }
+            if (uri != null) save(uri, "PDF") { out -> buildPdfReport(this, currentReportData(), out) }
         }
+
+    private fun currentReportData(): ReportData {
+        val who = if (Session.loggedIn(this)) Session.username(this) else "این گوشی"
+        return buildReportData(Store.load(this), ActivityLog.all(this), LocalDate.now(), Prefs.days(this), who)
+    }
 
     private fun save(uri: android.net.Uri, kind: String, write: (OutputStream) -> Unit) {
         try {
@@ -268,9 +158,9 @@ class ReportsActivity : AppCompatActivity() {
     private fun render() {
         val p = pal()
         box.removeAllViews()
-        val items = Store.load(this)
-        val warn = Prefs.days(this)
-        val st = computeStats(items, LocalDate.now(), warn)
+        val rd = currentReportData()
+        val items = rd.rows
+        val st = rd
 
         if (items.isEmpty()) {
             val e = label(R.style.Text_BodyMedium, "هنوز کالایی ثبت نشده؛ بعد از ثبت اولین کالا آمار اینجا نمایش داده می‌شود.", p.onSurfaceVariant)
@@ -291,13 +181,13 @@ class ReportsActivity : AppCompatActivity() {
                 r.addView(label(R.style.Text_TitleMedium, v, col))
                 return r
             }
-            sl.addView(line("تعداد کالاها", toFa("${st.products}"), p.onSurface))
+            sl.addView(line("تعداد کالاها", toFa("${st.total}"), p.onSurface))
             sl.addView(divider(), lp(MATCH, 1, l = 16, r = 16))
             sl.addView(line("مجموع تعداد (عدد)", toFa("${st.units}"), p.onSurface))
             sl.addView(divider(), lp(MATCH, 1, l = 16, r = 16))
             sl.addView(line("سالم", toFa("${st.ok}"), p.success))
             sl.addView(divider(), lp(MATCH, 1, l = 16, r = 16))
-            sl.addView(line("نزدیک انقضا", toFa("${st.soon}"), p.warning))
+            sl.addView(line("نزدیک انقضا", toFa("${st.near}"), p.warning))
             sl.addView(divider(), lp(MATCH, 1, l = 16, r = 16))
             sl.addView(line("منقضی", toFa("${st.expired}"), p.error))
             sum.addView(sl)
@@ -316,21 +206,22 @@ class ReportsActivity : AppCompatActivity() {
                 bar.addView(v, LinearLayout.LayoutParams(0, MATCH, n.toFloat()))
             }
             seg(st.ok, p.success)
-            seg(st.soon, p.warning)
+            seg(st.near, p.warning)
             seg(st.expired, p.error)
             box.addView(bar, lp(MATCH, dp(14)))
             val legend = label(
                 R.style.Text_BodySmall,
-                "سالم " + toFa("${st.ok}") + "  ·  نزدیک انقضا " + toFa("${st.soon}") + "  ·  منقضی " + toFa("${st.expired}"),
+                "سالم " + toFa("${st.ok}") + "  ·  نزدیک انقضا " + toFa("${st.near}") + "  ·  منقضی " + toFa("${st.expired}"),
                 p.onSurfaceVariant
             )
             box.addView(legend, lp(WRAP, WRAP, t = 8))
 
             // توزیع دسته‌ها (بر اساس مجموع تعداد)
             sectionTitle("توزیع دسته‌بندی")
-            val maxMain = st.byMain.maxOfOrNull { it.second } ?: 0
-            for (m in st.byMain) box.addView(barRow(m.first, m.second, maxMain, p.primary))
-            val subs = st.bySub.filter { catSub(it.first) != null }.take(5)
+            val maxMain = st.mains.maxOfOrNull { it.units } ?: 0
+            for (m in st.mains) box.addView(barRow(m.name, m.units, maxMain, p.primary))
+            val subs = st.subs.filter { it.sub != NO_SUB }.sortedByDescending { it.units }.take(5)
+                .map { Pair(it.main + CAT_SEP + it.sub, it.units) }
             if (subs.isNotEmpty()) {
                 box.addView(label(R.style.Text_LabelLarge, "پرتعدادترین زیردسته‌ها", p.onSurfaceVariant), lp(WRAP, WRAP, t = 16, b = 4))
                 val maxSub = subs.maxOf { it.second }
@@ -466,7 +357,9 @@ class HistoryActivity : AppCompatActivity() {
         r.addView(ic, lpRel(dp(SETTINGS_ICON_DP), dp(SETTINGS_ICON_DP), end = SETTINGS_GAP_DP))
         val tb = LinearLayout(this)
         tb.orientation = LinearLayout.VERTICAL
-        tb.addView(label(R.style.Text_BodyLarge, e.name, p.onSurface))
+        val nameTv = label(R.style.Text_BodyLarge, e.name, p.onSurface)
+        nameTv.applyBidi(e.name)
+        tb.addView(nameTv, lp(MATCH, WRAP))
         tb.addView(label(R.style.Text_BodySmall, logTypeFa(e.type) + (if (e.detail.isNotEmpty()) "  ·  " + e.detail else ""), p.onSurfaceVariant), lp(WRAP, WRAP, t = 2))
         val time = toFa(String.format(Locale.US, "%02d:%02d", dt.hour, dt.minute))
         tb.addView(label(R.style.Text_LabelSmall, time + "  ·  " + e.user, p.onSurfaceVariant), lp(WRAP, WRAP, t = 2))

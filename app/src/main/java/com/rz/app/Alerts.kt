@@ -372,9 +372,11 @@ class AlarmActivity : AppCompatActivity() {
         root.addView(bell, lp(dp(32), dp(32)))
 
         val t = label(R.style.Text_HeadlineSmall, title, p.onSurface)
+        t.applyBidi(title)
         root.addView(t, lp(MATCH, WRAP, t = 16))
 
         val tv = label(R.style.Text_BodyLarge, text, p.onSurfaceVariant)
+        tv.applyBidi(text)
         val sv = ScrollView(this)
         sv.addView(tv)
         root.addView(sv, lp(MATCH, 0, 1f, t = 12, b = 16))

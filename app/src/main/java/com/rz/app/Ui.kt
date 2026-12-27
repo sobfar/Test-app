@@ -435,3 +435,28 @@ fun Context.listRow(iconRes: Int, title: String, sub: String?, onClick: () -> Un
     r.setOnClickListener { onClick() }
     return r
 }
+
+// ---------- جهت متن‌های واردشده توسط کاربر (عنوان، نام کالا، توضیح) ----------
+// صفحه راست‌به‌چپ می‌ماند؛ ولی هر متن بر اساس خودش جهت و تراز می‌گیرد:
+// فارسی راست‌چین و انگلیسی چپ‌چین، و متن مخلوط بر اساس اولین حرف.
+fun TextView.applyBidi(text: String) {
+    textDirection = if (isLtrText(text)) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_RTL
+    textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+}
+
+fun TextView.setBidiText(value: String) {
+    text = value
+    applyBidi(value)
+}
+
+// فیلد ورودی: جهت با هر تایپ دوباره تعیین می‌شود
+fun android.widget.EditText.bidiInput() {
+    applyBidi(text?.toString() ?: "")
+    addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+        override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+        override fun afterTextChanged(s: android.text.Editable?) {
+            applyBidi(s?.toString() ?: "")
+        }
+    })
+}
