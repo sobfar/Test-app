@@ -94,7 +94,7 @@ class ViewfinderView(
     }
 }
 
-private fun Context.hintPill(text: String): TextView {
+fun Context.hintPill(text: String): TextView {
     val t = TextView(this)
     t.setTextAppearance(R.style.Text_BodyMedium)
     t.text = text
@@ -106,10 +106,10 @@ private fun Context.hintPill(text: String): TextView {
 }
 
 // دکمه‌ی گرد کنترل روی تصویر دوربین
-private fun Context.camButton(iconRes: Int, desc: String): ImageButton =
+fun Context.camButton(iconRes: Int, desc: String): ImageButton =
     iconButton(iconRes, Color.parseColor("#80000000"), Color.WHITE, 56, desc)
 
-private fun styleTorch(b: ImageButton, on: Boolean) {
+fun styleTorch(b: ImageButton, on: Boolean) {
     val ctx = b.context
     val bg = if (on) Color.parseColor("#D99527") else Color.parseColor("#80000000")
     val tint = if (on) Color.parseColor("#2B1700") else Color.WHITE
@@ -121,7 +121,7 @@ private fun styleTorch(b: ImageButton, on: Boolean) {
 }
 
 // فوکوس روی نقطه‌ی مشخصی از تصویر (با قفل خودکار بعد از ۳ ثانیه)
-private fun focusAt(camera: Camera?, previewView: PreviewView, x: Float, y: Float) {
+fun focusAt(camera: Camera?, previewView: PreviewView, x: Float, y: Float) {
     val cam = camera ?: return
     if (previewView.width <= 0) return
     val pt = previewView.meteringPointFactory.createPoint(x, y)
@@ -860,6 +860,301 @@ object ScanFeedback {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tg.release() }, 400)
         } catch (e: Exception) {
             // مهم نیست
+        }
+    }
+}
+
+// ---------- خواندن تاریخ برای بازرسی ----------
+// مسیر ۱: خواندن مستقیم تصویر با ML Kit (چاپ معمولی). مسیر ۲ (اگر تاریخ کامل پیدا نشد): پیش‌پردازش چاپ نقطه‌ای
+// (جداسازی نقطه‌ها، تشخیص جهت و خط‌های متن، وصل کردن نقطه‌ها) و خواندن چند نسخه با ML Kit و Tesseract.
+// خروجی: متن خط‌های هر نسخه؛ تحلیل و مقایسه با تاریخ ثبت‌شده در InspectDate.analyze انجام می‌شود.
+object DateReader {
+
+    private fun toBitmap(g: Gray): Bitmap {
+        val b = Bitmap.createBitmap(g.w, g.h, Bitmap.Config.ARGB_8888)
+        b.setPixels(ImgProc.toArgb(g), 0, g.w, 0, 0, g.w, g.h)
+        return b
+    }
+
+    private fun toGray(b: Bitmap): Gray {
+        val px = IntArray(b.width * b.height)
+        b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        return ImgProc.fromArgb(px, b.width, b.height)
+    }
+
+    private fun rotated(b: Bitmap, deg: Float): Bitmap {
+        val m = Matrix()
+        m.postRotate(deg)
+        return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+    }
+
+    fun read(c: Context, bmp: Bitmap, today: java.time.LocalDate, progress: (String) -> Unit): List<List<String>> {
+        val rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val out = ArrayList<List<String>>()
+        fun ml(b: Bitmap): List<String> = try {
+            Tasks.await(rec.process(InputImage.fromBitmap(b, 0))).textBlocks.flatMap { it.lines }.map { it.text }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        fun hasFull(lines: List<String>) = InspectDate.fromLines(lines, today).any { !it.incomplete }
+        try {
+            progress("خواندن تصویر...")
+            val base = ml(bmp)
+            out.add(base)
+            if (hasFull(base)) return out
+            // چاپ معمولی ولی عکس چرخیده
+            for (deg in listOf(90f, 270f)) {
+                val l = ml(rotated(bmp, deg))
+                out.add(l)
+                if (hasFull(l)) return out
+            }
+            progress("پیش‌پردازش چاپ نقطه‌ای...")
+            val variants = ImgProc.variants(toGray(bmp))
+            for ((i, v) in variants.withIndex()) {
+                progress("بررسی نسخه‌ی " + toFa("${i + 1}") + " از " + toFa("${variants.size}"))
+                val vb = toBitmap(v.image)
+                out.add(ml(vb))
+            }
+            // ارقام فارسی چاپ‌شده: Tesseract با مدل فارسی روی تصویر اصلی و چند نسخه‌ی اول
+            progress("خواندن ارقام فارسی...")
+            val dir = File(c.filesDir, "tessdata")
+            dir.mkdirs()
+            val f = File(dir, "fas.traineddata")
+            if (!f.exists() || f.length() < 1000L) {
+                c.assets.open("tessdata/fas.traineddata").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+            }
+            val tess = TessBaseAPI()
+            try {
+                if (tess.init(c.filesDir.absolutePath, "fas")) {
+                    tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+                    val imgs = ArrayList<Bitmap>()
+                    imgs.add(bmp)
+                    for (v in variants.take(6)) imgs.add(toBitmap(v.image))
+                    for (b in imgs) {
+                        tess.setImage(b)
+                        val t = tess.getUTF8Text() ?: ""
+                        out.add(t.split("\n").filter { it.isNotBlank() })
+                    }
+                }
+            } finally {
+                tess.recycle()
+            }
+        } finally {
+            rec.close()
+        }
+        return out
+    }
+
+    fun encode(v: List<List<String>>): String {
+        val a = org.json.JSONArray()
+        for (l in v) a.put(org.json.JSONArray(l))
+        return a.toString()
+    }
+
+    fun decode(s: String): List<List<String>> {
+        if (s.isEmpty()) return emptyList()
+        return try {
+            val a = org.json.JSONArray(s)
+            (0 until a.length()).map { i -> val l = a.getJSONArray(i); (0 until l.length()).map { l.getString(it) } }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+}
+
+// عکس‌برداری از تاریخ چاپ‌شده (یا انتخاب از گالری) و تحلیل در پس‌زمینه
+class InspectDateActivity : AppCompatActivity() {
+
+    private lateinit var previewView: PreviewView
+    private lateinit var controls: LinearLayout
+    private lateinit var flashBtn: ImageButton
+    private lateinit var panel: com.google.android.material.card.MaterialCardView
+    private lateinit var panelText: TextView
+    private val executor = Executors.newSingleThreadExecutor()
+    private var provider: ProcessCameraProvider? = null
+    private var preview: Preview? = null
+    private var capture: ImageCapture? = null
+    private var camera: Camera? = null
+    private var torchOn = false
+
+    private val permLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) startCamera() else finish() }
+
+    private val galleryLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                showBusy("در حال بارگذاری تصویر...")
+                executor.execute {
+                    val bmp = try { loadUri(uri) } catch (e: Exception) { null }
+                    if (bmp == null) runOnUiThread { fail("تصویر باز نشد.") } else analyze(bmp)
+                }
+            }
+        }
+
+    private fun loadUri(uri: android.net.Uri): Bitmap? {
+        val opts = android.graphics.BitmapFactory.Options()
+        opts.inJustDecodeBounds = true
+        contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / sample > 2600) sample *= 2
+        val o2 = android.graphics.BitmapFactory.Options()
+        o2.inSampleSize = sample
+        return contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o2) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        rtl()
+        title = "عکس تاریخ روی بسته"
+        val p = pal()
+        val frame = FrameLayout(this)
+        previewView = PreviewView(this)
+        frame.addView(previewView, FrameLayout.LayoutParams(MATCH, MATCH))
+        previewView.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_UP) focusAt(camera, previewView, e.x, e.y)
+            true
+        }
+        val hint = hintPill("تاریخ چاپ‌شده را از نزدیک و صاف بگیر؛ برای فوکوس روی تصویر بزن")
+        val hl = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        hl.topMargin = dp(24)
+        frame.addView(hint, hl)
+
+        val refreshBtn = camButton(R.drawable.ic_refresh, "فوکوس دوباره و روشن کردن دوباره‌ی دوربین")
+        flashBtn = camButton(R.drawable.ic_flash, "فلش")
+        flashBtn.visibility = View.GONE
+        val shutter = FrameLayout(this)
+        val ring = android.graphics.drawable.GradientDrawable()
+        ring.shape = android.graphics.drawable.GradientDrawable.OVAL
+        ring.setColor(Color.TRANSPARENT)
+        ring.setStroke(dp(4), Color.WHITE)
+        shutter.background = ring
+        val core = View(this)
+        core.background = roundBg(Color.WHITE, 30)
+        shutter.addView(core, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER))
+        shutter.isClickable = true
+        shutter.contentDescription = "عکس گرفتن"
+        val galleryBtn = camButton(R.drawable.ic_backup, "انتخاب عکس از گالری")
+
+        controls = LinearLayout(this)
+        controls.orientation = LinearLayout.HORIZONTAL
+        controls.gravity = Gravity.CENTER_VERTICAL
+        controls.addView(galleryBtn, lp(dp(56), dp(56), r = 16))
+        controls.addView(refreshBtn, lp(dp(56), dp(56), r = 16))
+        controls.addView(shutter, lp(dp(80), dp(80)))
+        controls.addView(flashBtn, lp(dp(56), dp(56), l = 16))
+        val cl = FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        cl.bottomMargin = dp(40)
+        frame.addView(controls, cl)
+
+        galleryBtn.setOnClickListener { galleryLauncher.launch("image/*") }
+        refreshBtn.setOnClickListener {
+            Toast.makeText(this, "دوربین دوباره راه‌اندازی شد", Toast.LENGTH_SHORT).show()
+            bind()
+        }
+        flashBtn.setOnClickListener {
+            torchOn = !torchOn
+            camera?.cameraControl?.enableTorch(torchOn)
+            styleTorch(flashBtn, torchOn)
+        }
+        styleTorch(flashBtn, false)
+        shutter.setOnClickListener { takePhoto() }
+
+        panel = card(p.surface, 28)
+        val pb = LinearLayout(this)
+        pb.orientation = LinearLayout.HORIZONTAL
+        pb.gravity = Gravity.CENTER_VERTICAL
+        pb.setPadding(dp(16), dp(16), dp(16), dp(16))
+        pb.addView(android.widget.ProgressBar(this), lp(dp(28), dp(28), r = 12))
+        panelText = label(R.style.Text_BodyMedium, "", p.onSurface)
+        pb.addView(panelText)
+        panel.addView(pb)
+        panel.visibility = View.GONE
+        val pl = FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM)
+        pl.setMargins(dp(12), 0, dp(12), dp(12))
+        frame.addView(panel, pl)
+        setContentView(frame)
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
+        else permLauncher.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun startCamera() {
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            provider = future.get()
+            val pv = Preview.Builder().build()
+            pv.setSurfaceProvider(previewView.surfaceProvider)
+            preview = pv
+            capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build()
+            bind()
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun bind() {
+        val prov = provider ?: return
+        val pv = preview ?: return
+        val cap = capture ?: return
+        prov.unbindAll()
+        val cam = prov.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, pv, cap)
+        camera = cam
+        val hasFlash = cam.cameraInfo.hasFlashUnit()
+        flashBtn.visibility = if (hasFlash) View.VISIBLE else View.GONE
+        if (hasFlash && torchOn) cam.cameraControl.enableTorch(true)
+        previewView.postDelayed({ focusAt(camera, previewView, previewView.width / 2f, previewView.height * 0.5f) }, 400)
+    }
+
+    private fun showBusy(msg: String) {
+        controls.visibility = View.GONE
+        panelText.text = msg
+        panel.visibility = View.VISIBLE
+    }
+
+    private fun fail(msg: String) {
+        panel.visibility = View.GONE
+        controls.visibility = View.VISIBLE
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    private fun takePhoto() {
+        val cap = capture ?: return
+        showBusy("در حال گرفتن عکس...")
+        cap.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) {
+                val bmp: Bitmap? = try {
+                    val raw = image.toBitmap()
+                    val rot = image.imageInfo.rotationDegrees
+                    if (rot != 0) {
+                        val m = Matrix()
+                        m.postRotate(rot.toFloat())
+                        Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+                    } else raw
+                } catch (e: Exception) {
+                    null
+                } finally {
+                    image.close()
+                }
+                if (bmp == null) runOnUiThread { fail("عکس گرفته نشد. دوباره امتحان کن.") } else analyze(bmp)
+            }
+
+            override fun onError(exception: ImageCaptureException) {
+                runOnUiThread { fail("عکس گرفته نشد. دوباره امتحان کن.") }
+            }
+        })
+    }
+
+    // اجرا روی ترد پس‌زمینه
+    private fun analyze(bmp: Bitmap) {
+        executor.execute {
+            try {
+                val img = InspectStore.tempImage(this, bmp)
+                val v = DateReader.read(this, bmp, java.time.LocalDate.now()) { msg -> runOnUiThread { panelText.text = msg } }
+                runOnUiThread {
+                    setResult(RESULT_OK, Intent().putExtra("variants", DateReader.encode(v)).putExtra("image", img))
+                    finish()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { fail("تحلیل تصویر انجام نشد. دوباره امتحان کن.") }
+            }
         }
     }
 }

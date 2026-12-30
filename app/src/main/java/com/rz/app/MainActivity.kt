@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var subTv: TextView
     private lateinit var heroText: TextView
     private lateinit var statusDot: View
+    private lateinit var inspSub: TextView
     private lateinit var addFab: FloatingActionButton
     private lateinit var fabBox: LinearLayout
     private val statCards = ArrayList<MaterialCardView>()
@@ -241,6 +242,14 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- ساخت صفحه ----------
 
+    private fun updateInspectBanner(items: List<Item>) {
+        val s = InspectStore.ensureSession(this, items, InspectStore.todayIso())
+        inspSub.text = if (s == null) "کالایی برای بازرسی نیست" else {
+            val pr = dayProgress(s, InspectStore.records(this))
+            toFa("${pr.completed + pr.skipped}") + " از " + toFa("${pr.selected}") + " بررسی شد  ·  " + toFa("${pr.percent}") + "٪"
+        }
+    }
+
     // آمار: سه کارت هم‌اندازه (ارتفاع ثابت)؛ با لمس، لیست فیلتر می‌شود
     private fun buildStats(): LinearLayout {
         val p = pal()
@@ -317,6 +326,7 @@ class MainActivity : AppCompatActivity() {
         val who = if (Session.loggedIn(this)) Session.username(this) + " · " + Session.roleFa(Session.role(this)) else "حالت محلی (بدون سرور)"
         pm.menu.add(0, 9, 0, who).isEnabled = false
         if (Session.loggedIn(this)) pm.menu.add(0, 3, 1, "همگام‌سازی الان")
+        pm.menu.add(0, 7, 2, "بازرسی روزانه")
         pm.menu.add(0, 5, 2, "آمار و گزارش‌ها")
         pm.menu.add(0, 6, 3, "سابقه‌ی فعالیت")
         val g = pm.menu.add(0, 4, 4, "گروه‌بندی بر اساس دسته")
@@ -327,6 +337,7 @@ class MainActivity : AppCompatActivity() {
             when (m.itemId) {
                 2 -> openTab(this, 3)
                 5 -> startActivity(Intent(this, ReportsActivity::class.java))
+                7 -> startActivity(Intent(this, InspectionHomeActivity::class.java))
                 6 -> startActivity(Intent(this, HistoryActivity::class.java))
                 3 -> {
                     Toast.makeText(this, "در حال همگام‌سازی...", Toast.LENGTH_SHORT).show()
@@ -438,6 +449,32 @@ class MainActivity : AppCompatActivity() {
         statusRow.addView(subTv)
         header.addView(statusRow, lp(MATCH, WRAP, t = 10, b = 8))
         header.addView(buildStats(), lp(MATCH, WRAP, b = 4))
+
+        // بنر فشرده‌ی «بازرسی روزانه» با پیشرفت امروز
+        val ib = card(p.surfaceContainerLow, 12)
+        val ir = LinearLayout(this)
+        ir.orientation = LinearLayout.HORIZONTAL
+        ir.gravity = Gravity.CENTER_VERTICAL
+        ir.setPadding(dp(16), dp(10), dp(12), dp(10))
+        val iIcon = ImageView(this)
+        iIcon.setImageResource(R.drawable.ic_checklist)
+        iIcon.imageTintList = android.content.res.ColorStateList.valueOf(p.onSurfaceVariant)
+        ir.addView(iIcon, lpRel(dp(24), dp(24), end = 12))
+        val itx = LinearLayout(this)
+        itx.orientation = LinearLayout.VERTICAL
+        itx.addView(label(R.style.Text_BodyLarge, "بازرسی روزانه", p.onSurface))
+        inspSub = label(R.style.Text_BodySmall, "", p.onSurfaceVariant)
+        itx.addView(inspSub)
+        ir.addView(itx, lp(0, WRAP, 1f))
+        val chev = ImageView(this)
+        chev.setImageResource(R.drawable.ic_chevron_left)
+        chev.imageTintList = android.content.res.ColorStateList.valueOf(p.onSurfaceVariant)
+        ir.addView(chev, lp(dp(24), dp(24)))
+        ib.addView(ir)
+        ib.isClickable = true
+        ib.isFocusable = true
+        ib.setOnClickListener { startActivity(Intent(this, InspectionHomeActivity::class.java)) }
+        header.addView(ib, lp(MATCH, WRAP, t = 8, b = 4))
 
         // ----- دسته‌ها (دو سطحی: اصلی و زیردسته) -----
         val mainRow = LinearLayout(this)
@@ -758,6 +795,7 @@ class MainActivity : AppCompatActivity() {
         heroText.text = msg.first
         heroText.setTextColor(msg.second)
         statusDot.background = roundBg(msg.third, 4)
+        updateInspectBanner(items)
 
         if (items.isEmpty()) {
             emptyTitle.text = "هنوز کالایی ثبت نشده"

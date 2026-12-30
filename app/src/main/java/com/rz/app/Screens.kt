@@ -493,6 +493,9 @@ class SettingsActivity : AppCompatActivity() {
         data.add(actionRow(this, "ذخیره‌ی پشتیبان", "خروجی فایل. اطلاعات فقط روی همین گوشی است؛ فایل را جای امنی نگه دار.", R.drawable.ic_backup, guard = true) {
             exportLauncher.launch("rz-backup-" + LocalDate.now() + ".json")
         })
+        data.add(actionRow(this, "بازرسی روزانه", "بازرسی چند کالا در روز: بارکد، تاریخ و موجودی", R.drawable.ic_checklist) {
+            startActivity(Intent(this, InspectionHomeActivity::class.java))
+        })
         data.add(actionRow(this, "آمار و گزارش‌ها", "آمار انبار، توزیع دسته‌ها و خروجی Excel و PDF", R.drawable.ic_chart) {
             startActivity(Intent(this, ReportsActivity::class.java))
         })
