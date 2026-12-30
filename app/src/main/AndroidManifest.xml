@@ -40,6 +40,12 @@
         <activity android:name=".LabelScanActivity" android:exported="false" />
         <activity android:name=".TodoActivity" android:exported="false" />
         <activity android:name=".ProductDetailActivity" android:exported="false" />
+        <activity android:name=".InspectionHomeActivity" android:exported="false" />
+        <activity android:name=".InspectionActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".InspectDateActivity" android:exported="false" />
+        <activity android:name=".InspectionHistoryActivity" android:exported="false" />
+        <activity android:name=".InspectionDetailActivity" android:exported="false" />
+        <activity android:name=".InspectionStatsActivity" android:exported="false" />
         <activity android:name=".ReportsActivity" android:exported="false" />
         <activity android:name=".HistoryActivity" android:exported="false" />
         <activity
