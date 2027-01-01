@@ -235,7 +235,7 @@ class InspectionActivity : AppCompatActivity() {
                 addView(kv("تاریخ ثبت‌شده در Rz", Jalali.format(LocalDate.parse(s.date))), lp(MATCH, WRAP, t = 12))
                 val best = an.best
                 val ocrTxt = when {
-                    best != null && best.iso != null -> Jalali.format(LocalDate.parse(best.iso!!)) + (if (best.kind == DateKind.EXP) "" else " (نوع نامشخص)")
+                    best != null && best.iso != null -> Jalali.format(LocalDate.parse(best.iso!!)) + (if (best.kind == DateLabel.EXP) "" else " (نوع نامشخص)")
                     an.candidates.any { it.incomplete } -> an.candidates.first { it.incomplete }.raw + " (ناقص)"
                     else -> "خوانده نشد"
                 }
@@ -246,7 +246,7 @@ class InspectionActivity : AppCompatActivity() {
                 addView(label(R.style.Text_BodySmall, an.message, stateColor(good)), lp(MATCH, WRAP, t = 8))
                 if (an.suggestion != null) addView(label(R.style.Text_BodySmall, an.suggestion, pal().onSurfaceVariant), lp(MATCH, WRAP, t = 4))
                 // کاندیداهای کامل برای انتخاب
-                val comps = an.candidates.filter { !it.incomplete && it.kind != DateKind.MFG }
+                val comps = an.candidates.filter { !it.incomplete && it.kind != DateLabel.MFG }
                 if (comps.size > 1) {
                     addView(label(R.style.Text_LabelLarge, "تاریخ‌های ممکن (برای انتخاب بزن)", pal().onSurfaceVariant), lp(WRAP, WRAP, t = 12, b = 4))
                     for (cnd in comps.take(4)) {

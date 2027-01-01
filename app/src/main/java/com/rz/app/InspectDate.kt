@@ -6,14 +6,14 @@ import java.time.temporal.ChronoUnit
 // تحلیل تاریخ‌های خوانده‌شده از بسته‌بندی برای بازرسی (کد خالص، قابل تست روی JVM).
 // اصل ایمنی: هیچ تاریخی بدون تأیید کاربر در اطلاعات کالا نوشته نمی‌شود؛ اینجا فقط «کاندیدا» و «وضعیت مقایسه» ساخته می‌شود.
 
-enum class DateKind { EXP, MFG, UNKNOWN }
+enum class DateLabel { EXP, MFG, UNKNOWN }
 
 enum class DateStatus { MATCH, MISMATCH, UNREADABLE, MULTIPLE, MANUAL }
 
 class DateCand(
     val iso: String?,            // تاریخ میلادی؛ null یعنی ناقص
     val raw: String,             // متن چاپی اصلی (برای بررسی کاربر)
-    val kind: DateKind,
+    val kind: DateLabel,
     val jalali: Boolean?,        // null یعنی تقویم معلوم نیست
     val day: Int?,
     val month: Int?,
@@ -48,23 +48,23 @@ object InspectDate {
     // خط را برای تحلیل آماده می‌کند: ارقام فارسی/عربی ← لاتین، فاصله‌های اضافه
     fun clean(line: String): String = normDigits(line).replace('\u200c', ' ').replace(Regex("\\s+"), " ").trim()
 
-    private fun labelBefore(s: String, start: Int): DateKind? {
+    private fun labelBefore(s: String, start: Int): DateLabel? {
         val head = s.substring(maxOf(0, start - 18), start).uppercase()
         // نزدیک‌ترین برچسب قبل از تاریخ برنده است
         var bestPos = -1
-        var kind: DateKind? = null
+        var kind: DateLabel? = null
         for (w in EXP_WORDS) {
             val p = head.lastIndexOf(w.uppercase())
-            if (p > bestPos) { bestPos = p; kind = DateKind.EXP }
+            if (p > bestPos) { bestPos = p; kind = DateLabel.EXP }
         }
         for (w in MFG_WORDS) {
             val p = head.lastIndexOf(w.uppercase())
-            if (p > bestPos) { bestPos = p; kind = DateKind.MFG }
+            if (p > bestPos) { bestPos = p; kind = DateLabel.MFG }
         }
         // برچسب‌های تک‌حرفی چاپ ماتریسی: «E:» یا «E.» و «P:» یا «P.»
         val m = Regex("(^|[^A-Z])([EP])\\s?[:.]\\s*$").find(head)
         if (m != null && m.range.first >= bestPos) {
-            kind = if (m.groupValues[2] == "E") DateKind.EXP else DateKind.MFG
+            kind = if (m.groupValues[2] == "E") DateLabel.EXP else DateLabel.MFG
         }
         return kind
     }
@@ -81,7 +81,7 @@ object InspectDate {
     }
 
     // یک خط ← فهرست کاندیداها. prevKind: برچسبی که در خط قبل آمده (چاپ دوخطی)
-    fun fromLine(raw: String, today: LocalDate, prevKind: DateKind? = null): List<DateCand> {
+    fun fromLine(raw: String, today: LocalDate, prevKind: DateLabel? = null): List<DateCand> {
         val line = clean(raw)
         if (line.isEmpty()) return emptyList()
         val out = ArrayList<DateCand>()
@@ -92,7 +92,7 @@ object InspectDate {
             val a = fixToken(m.groupValues[1])
             val b = fixToken(m.groupValues[2])
             val c = fixToken(m.groupValues[3])
-            val kind = labelBefore(line, m.range.first) ?: prevKind ?: DateKind.UNKNOWN
+            val kind = labelBefore(line, m.range.first) ?: prevKind ?: DateLabel.UNKNOWN
             val rawText = m.value.trim()
             fun num(s: String) = s.toIntOrNull()
             // سال ناقص یا نامعلوم (مثل «05/10/1» یا «05/10/1?»)
@@ -148,7 +148,7 @@ object InspectDate {
                 val mo = fixToken(my.groupValues[1]).toIntOrNull()
                 val yy = fixToken(my.groupValues[2]).toIntOrNull()
                 if (mo != null && yy != null && mo in 1..12) {
-                    val kind = labelBefore(line, my.range.first) ?: prevKind ?: DateKind.UNKNOWN
+                    val kind = labelBefore(line, my.range.first) ?: prevKind ?: DateLabel.UNKNOWN
                     if (yy in 1300..1499) {
                         val last = monthLen(yy, mo)
                         if (validJalali(yy, mo, last)) out.add(DateCand(isoJ(yy, mo, last), my.value, kind, true, last, mo, yy, monthOnly = true))
@@ -164,13 +164,13 @@ object InspectDate {
             val cm = Regex("(?<![0-9])(1[34][0-9]{2}|20[0-9]{2})([01][0-9])([0-3][0-9])(?![0-9])").find(line)
             if (cm != null) {
                 val y = cm.groupValues[1].toInt()
-                addYmd(out, y, cm.groupValues[2].toInt(), cm.groupValues[3].toInt(), cm.value, labelBefore(line, cm.range.first) ?: prevKind ?: DateKind.UNKNOWN, today)
+                addYmd(out, y, cm.groupValues[2].toInt(), cm.groupValues[3].toInt(), cm.value, labelBefore(line, cm.range.first) ?: prevKind ?: DateLabel.UNKNOWN, today)
             }
         }
         return out
     }
 
-    private fun addYmd(out: ArrayList<DateCand>, y: Int, mo: Int, d: Int, raw: String, kind: DateKind, today: LocalDate) {
+    private fun addYmd(out: ArrayList<DateCand>, y: Int, mo: Int, d: Int, raw: String, kind: DateLabel, today: LocalDate) {
         if (y in 1300..1499 && validJalali(y, mo, d)) out.add(DateCand(isoJ(y, mo, d), raw, kind, true, d, mo, y))
         else if (y in 1900..2199 && validGreg(y, mo, d)) out.add(DateCand(LocalDate.of(y, mo, d).toString(), raw, kind, false, d, mo, y))
     }
@@ -178,7 +178,7 @@ object InspectDate {
     // چند خط ← کاندیداها (برچسب خط قبل برای خط بعد منتقل می‌شود؛ مثل «EXP:» و تاریخ در خط بعد)
     fun fromLines(lines: List<String>, today: LocalDate): List<DateCand> {
         val out = ArrayList<DateCand>()
-        var carry: DateKind? = null
+        var carry: DateLabel? = null
         for (l in lines) {
             val c = clean(l)
             val found = fromLine(c, today, carry)
@@ -186,8 +186,8 @@ object InspectDate {
             val up = c.uppercase()
             carry = if (found.isEmpty() && c.length <= 10) {
                 when {
-                    EXP_WORDS.any { up.contains(it.uppercase()) } || Regex("^[E]\\s?[:.]?$").containsMatchIn(up) -> DateKind.EXP
-                    MFG_WORDS.any { up.contains(it.uppercase()) } || Regex("^[P]\\s?[:.]?$").containsMatchIn(up) -> DateKind.MFG
+                    EXP_WORDS.any { up.contains(it.uppercase()) } || Regex("^[E]\\s?[:.]?$").containsMatchIn(up) -> DateLabel.EXP
+                    MFG_WORDS.any { up.contains(it.uppercase()) } || Regex("^[P]\\s?[:.]?$").containsMatchIn(up) -> DateLabel.MFG
                     else -> null
                 }
             } else null
@@ -216,7 +216,7 @@ object InspectDate {
         fun conf(c: DateCand): Double {
             val v = (votes[c.key] ?: 0).toDouble() / total
             var s = 0.15 + 0.45 * minOf(1.0, v * 1.5)
-            s += when (c.kind) { DateKind.EXP -> 0.25; DateKind.UNKNOWN -> 0.08; DateKind.MFG -> 0.0 }
+            s += when (c.kind) { DateLabel.EXP -> 0.25; DateLabel.UNKNOWN -> 0.08; DateLabel.MFG -> 0.0 }
             if (c.iso != null && plausible(c.iso, today)) s += 0.10
             if (c.ambiguous) s -= 0.15
             if (c.incomplete) s = minOf(s, 0.40)
@@ -224,13 +224,13 @@ object InspectDate {
         }
         val complete = all.filter { !it.incomplete }
         val partial = all.filter { it.incomplete }
-        val exp = complete.filter { it.kind == DateKind.EXP }
-        val pool = if (exp.isNotEmpty()) exp else complete.filter { it.kind == DateKind.UNKNOWN }
+        val exp = complete.filter { it.kind == DateLabel.EXP }
+        val pool = if (exp.isNotEmpty()) exp else complete.filter { it.kind == DateLabel.UNKNOWN }
         val regJ = jalaliOf(registeredIso)
 
         if (pool.isEmpty()) {
             // فقط تاریخ تولید یا فقط ناقص
-            val pe = partial.firstOrNull { it.kind != DateKind.MFG } ?: partial.firstOrNull()
+            val pe = partial.firstOrNull { it.kind != DateLabel.MFG } ?: partial.firstOrNull()
             if (pe != null) {
                 val dm = if (pe.jalali == true) (regJ[2] == pe.day && regJ[1] == pe.month)
                 else LocalDate.parse(registeredIso).let { it.dayOfMonth == pe.day && it.monthValue == pe.month }
